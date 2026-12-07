@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { validateCampaign, bonusSlug, usedSlugs, upsertShortUrl, visitCount } = require('./lib');
+const { validateCampaign, validateProject, bonusSlug, usedSlugs, upsertShortUrl, visitCount } = require('./lib');
 
 const {
   PORT = 3000,
@@ -23,13 +23,18 @@ if (!ADMIN_PASS || ADMIN_PASS.length < 10) {
 const shlink = SHLINK_URL && SHLINK_API_KEY ? { base: SHLINK_URL.replace(/\/$/, ''), apiKey: SHLINK_API_KEY } : null;
 if (!shlink) console.warn('SHLINK_URL/SHLINK_API_KEY не заданы: короткие ссылки не создаются, лендинг ведёт напрямую на проекты');
 
-// shortcut: one JSON file, fine for a small admin team; move to a DB if several servers write at once
-const FILE = path.join(DATA_DIR, 'campaigns.json');
+// shortcut: JSON files, fine for a small admin team; move to a DB if several servers write at once
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const campaigns = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {};
-function persist() {
-  fs.writeFileSync(FILE + '.tmp', JSON.stringify(campaigns));
-  fs.renameSync(FILE + '.tmp', FILE);
+const load = (name) => {
+  const f = path.join(DATA_DIR, name);
+  return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
+};
+const campaigns = load('campaigns.json');
+const projects = load('projects.json');
+function persist(name = 'campaigns.json', data = campaigns) {
+  const f = path.join(DATA_DIR, name);
+  fs.writeFileSync(f + '.tmp', JSON.stringify(data));
+  fs.renameSync(f + '.tmp', f);
 }
 
 const expected = crypto.createHash('sha256').update(`${ADMIN_USER}:${ADMIN_PASS}`).digest();
@@ -79,7 +84,7 @@ async function withStats(c) {
 }
 
 async function saveCampaign(slug, body) {
-  const { campaign, errors } = validateCampaign(body, slug);
+  const { campaign, errors } = validateCampaign(body, slug, projects);
   const taken = new Set(Object.values(campaigns).filter((c) => c.slug !== slug).flatMap(usedSlugs));
   const clash = usedSlugs(campaign).filter((s) => taken.has(s));
   if (clash.length) errors.push(`Адреса уже заняты другой кампанией: ${clash.join(', ')}`);
@@ -89,7 +94,7 @@ async function saveCampaign(slug, body) {
     try {
       campaign.shortUrl = await upsertShortUrl(shlink, slug, `${LANDING_BASE.replace(/\/$/, '')}/c/${slug}`, campaign.title);
       for (const b of campaign.bonuses) {
-        b.shortUrl = await upsertShortUrl(shlink, bonusSlug(slug, b.code), b.url, `${campaign.title} — ${b.label}`);
+        b.shortUrl = await upsertShortUrl(shlink, bonusSlug(slug, b.code), b.target, `${campaign.title} — ${b.label}`);
       }
     } catch (e) {
       return [502, { errors: [e.message] }];
@@ -99,6 +104,21 @@ async function saveCampaign(slug, body) {
   campaigns[slug] = campaign;
   persist();
   return [200, campaign];
+}
+
+// A changed template must reach Shlink, so links already sent in SMS lead to the new address.
+async function saveProject(id, body) {
+  const { project, errors } = validateProject(body, id);
+  if (errors.length) return [422, { errors }];
+  projects[id] = project;
+  persist('projects.json', projects);
+  const resynced = [];
+  const failed = [];
+  for (const c of Object.values(campaigns).filter((x) => x.project === id)) {
+    const [status, out] = await saveCampaign(c.slug, c);
+    (status === 200 ? resynced : failed).push(status === 200 ? c.slug : `${c.slug}: ${out.errors.join('; ')}`);
+  }
+  return [failed.length ? 207 : 200, { project, resynced, failed }];
 }
 
 const server = http.createServer(async (req, res) => {
@@ -125,12 +145,33 @@ const server = http.createServer(async (req, res) => {
     if (m && req.method === 'GET') {
       const c = campaigns[m[1]];
       if (!c || !c.active) return send(res, 404, { error: 'not found' });
-      const { url, shortUrl, ...rest } = c;
+      const { shortUrl, project, utmSource, utmMedium, utmCampaign, ...rest } = c;
       return send(res, 200, {
         ...rest,
         // the bonus click goes through Shlink so it is counted; direct URL only when Shlink is off
-        bonuses: c.bonuses.map(({ url: u, shortUrl: s, ...b }) => ({ ...b, go: s || u })),
+        bonuses: c.bonuses.map(({ url: u, target: t, shortUrl: s, ...b }) => ({ ...b, go: s || t || u })),
       });
+    }
+
+    if (pathname.startsWith('/api/projects')) {
+      if (!authed(req)) return unauthorized(res);
+      if (pathname === '/api/projects' && req.method === 'GET') {
+        const used = (id) => Object.values(campaigns).filter((c) => c.project === id).length;
+        return send(res, 200, Object.values(projects).map((p) => ({ ...p, campaigns: used(p.id) })));
+      }
+      m = pathname.match(/^\/api\/projects\/([^/]+)$/);
+      const id = m && decodeURIComponent(m[1]);
+      if (m && req.method === 'PUT') {
+        const [status, body] = await saveProject(id, await readJson(req));
+        return send(res, status, body);
+      }
+      if (m && req.method === 'DELETE') {
+        const users = Object.values(campaigns).filter((c) => c.project === id).map((c) => c.slug);
+        if (users.length) return send(res, 409, { errors: [`Проект используется в кампаниях: ${users.join(', ')}`] });
+        delete projects[id];
+        persist('projects.json', projects);
+        return send(res, 200, { ok: true });
+      }
     }
 
     if (pathname.startsWith('/api/campaigns')) {

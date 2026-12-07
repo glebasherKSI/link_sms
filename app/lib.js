@@ -23,7 +23,30 @@ const bonusSlug = (campaignSlug, code) => `${campaignSlug}-${code.toLowerCase().
 
 const usedSlugs = (c) => [c.slug, ...c.bonuses.map((b) => bonusSlug(c.slug, b.code))];
 
-function validateCampaign(input, slug) {
+// Project link: template with {code} + UTM tags; utm_content is the promo code in lower case.
+function buildUrl(template, code, utm) {
+  const href = httpUrl(template.replaceAll('{code}', encodeURIComponent(code)));
+  if (!href) return '';
+  const url = new URL(href);
+  for (const [k, v] of Object.entries({ ...utm, utm_content: code.toLowerCase() })) if (v) url.searchParams.set(k, v);
+  return url.href;
+}
+
+const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,29}$/;
+
+function validateProject(input, id) {
+  const errors = [];
+  const o = input && typeof input === 'object' ? input : {};
+  if (!PROJECT_ID.test(id || '')) errors.push('id: латиница в нижнем регистре, цифры, дефис (до 30)');
+  const name = typeof o.name === 'string' ? o.name.trim() : '';
+  if (!name || name.length > 40) errors.push('Название: от 1 до 40 символов');
+  const template = typeof o.template === 'string' ? o.template.trim() : '';
+  if (!template.includes('{code}')) errors.push('Шаблон ссылки должен содержать {code} на месте промокода');
+  else if (!buildUrl(template, 'TEST', {})) errors.push('Шаблон ссылки должен начинаться с http:// или https://');
+  return { project: { id, name, template }, errors };
+}
+
+function validateCampaign(input, slug, projects = {}) {
   const errors = [];
   const o = input && typeof input === 'object' ? input : {};
 
@@ -58,6 +81,15 @@ function validateCampaign(input, slug) {
   if (RESERVED.includes(slug)) errors.push(`slug «${slug}» зарезервирован, выберите другой`);
   const mechanic = MECHANICS.includes(o.mechanic) ? o.mechanic : (errors.push('Механика: wheel, boxes или choice'), 'wheel');
 
+  const project = typeof o.project === 'string' ? o.project : '';
+  const template = project ? projects[project]?.template : null;
+  if (project && !template) errors.push(`Проект «${project}» не найден в справочнике`);
+  const utm = {
+    utm_source: text(o, 'utmSource', 60, 'utm_source'),
+    utm_medium: text(o, 'utmMedium', 60, 'utm_medium'),
+    utm_campaign: text(o, 'utmCampaign', 100, 'utm_campaign'),
+  };
+
   const rawBonuses = Array.isArray(o.bonuses) ? o.bonuses : [];
   if (rawBonuses.length < 2 || rawBonuses.length > 12) errors.push('Бонусов должно быть от 2 до 12');
   const bonuses = rawBonuses.slice(0, 12).map((raw, i) => {
@@ -65,8 +97,11 @@ function validateCampaign(input, slug) {
     const n = `Бонус ${i + 1}`;
     const code = typeof b.code === 'string' ? b.code.trim() : '';
     if (!CODE.test(code)) errors.push(`${n}: код — латиница, цифры, _ (до 30)`);
-    const url = typeof b.url === 'string' && httpUrl(b.url.trim());
-    if (!url) errors.push(`${n}: ссылка на проект должна быть http(s)`);
+    // own link wins; otherwise the link is built from the project template
+    const url = typeof b.url === 'string' && b.url.trim() ? httpUrl(b.url.trim()) : '';
+    if (url === null) errors.push(`${n}: своя ссылка должна начинаться с http:// или https://`);
+    const target = url || (template && CODE.test(code) ? buildUrl(template, code, utm) : '');
+    if (!target && url !== null && !(project && !template)) errors.push(`${n}: выберите проект кампании или укажите свою ссылку`);
     const weight = Number(b.weight);
     if (!Number.isFinite(weight) || weight < 0 || weight > 1000) errors.push(`${n}: вес 0–1000`);
     if (b.color && !COLOR.test(b.color)) errors.push(`${n}: цвет сектора в формате #rrggbb`);
@@ -75,6 +110,7 @@ function validateCampaign(input, slug) {
       color: b.color || '',
       label: text(b, 'label', 60, `${n}: название`, { required: true }),
       url: url || '',
+      target,
       weight: Number.isFinite(weight) ? weight : 0,
       image: image(b, 'image', `${n}: картинка`),
     };
@@ -90,6 +126,10 @@ function validateCampaign(input, slug) {
     slug,
     active: o.active !== false,
     mechanic,
+    project,
+    utmSource: utm.utm_source,
+    utmMedium: utm.utm_medium,
+    utmCampaign: utm.utm_campaign,
     title: text(o, 'title', 100, 'Заголовок', { required: true }),
     subtitle: text(o, 'subtitle', 300, 'Подзаголовок'),
     spinText: text(o, 'spinText', 40, 'Текст кнопки запуска', { def: 'Крутить' }),
@@ -137,4 +177,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { validateCampaign, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { validateCampaign, validateProject, buildUrl, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

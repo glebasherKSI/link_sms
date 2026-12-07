@@ -42,15 +42,42 @@
   #status { color: #2b8a3e; }
   .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: sticky; bottom: 0; background: #f4f5f8; padding: 12px 0; }
   .empty { color: var(--muted); margin-top: 40px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+  .tabs button { flex: 1; font: inherit; padding: 7px; border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; }
+  .tabs button[aria-current="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+  table.projects { width: 100%; border-collapse: collapse; background: #fff; margin-bottom: 12px; }
+  table.projects th, table.projects td { border-bottom: 1px solid var(--line); padding: 6px; text-align: left; vertical-align: top; }
+  table.projects input { width: 100%; }
+  table.projects td:nth-child(1) { width: 90px; }
+  table.projects td:nth-child(2) { width: 120px; }
+  table.projects td:nth-child(4) { width: 70px; text-align: center; }
+  table.projects td:nth-child(5) { width: 170px; white-space: nowrap; }
+  #projectStatus { white-space: pre-line; margin-top: 8px; }
+  code { background: #eef1fb; padding: 0 4px; border-radius: 4px; }
 </style>
 </head>
 <body>
 <aside>
-  <h1>Кампании</h1>
+  <nav class="tabs">
+    <button type="button" id="tabCampaigns" aria-current="true">Кампании</button>
+    <button type="button" id="tabProjects">Проекты</button>
+  </nav>
   <button class="primary" id="new" type="button">+ Новая кампания</button>
   <ul id="list"></ul>
 </aside>
 <main>
+  <section id="projectsView" hidden>
+    <h2>Проекты</h2>
+    <p class="links">Шаблон ссылки проекта: вместо промокода напишите <code>{code}</code>. UTM-метки кампании и <code>utm_content</code> (промокод строчными) добавятся сами.
+      Если поменять шаблон, все кампании проекта пересохранятся, и короткие ссылки из уже отправленных рассылок поведут на новый адрес.</p>
+    <table class="projects">
+      <thead><tr><th>id</th><th>Название</th><th>Шаблон ссылки</th><th>Кампаний</th><th></th></tr></thead>
+      <tbody id="projectRows"></tbody>
+    </table>
+    <button class="secondary" type="button" id="addProject">+ Добавить проект</button>
+    <div id="projectStatus" role="status"></div>
+  </section>
+
   <p class="empty" id="empty">Выберите кампанию слева или создайте новую.</p>
   <form id="form" hidden>
     <fieldset>
@@ -65,6 +92,10 @@
           </select>
         </label>
         <label class="inline"><input type="checkbox" name="active" checked> Кампания активна</label>
+        <label>Проект (из справочника)<select name="project"></select></label>
+        <label>utm_source<input name="utmSource" maxlength="60" placeholder="tm"></label>
+        <label>utm_medium<input name="utmMedium" maxlength="60" placeholder="sms"></label>
+        <label>utm_campaign<input name="utmCampaign" maxlength="100" placeholder="freespins"></label>
         <div class="links wide" id="campaignLinks"></div>
       </div>
     </fieldset>
@@ -118,13 +149,14 @@
   <div class="bonus">
     <header><span class="n"></span><button class="secondary danger" type="button" data-remove>Удалить</button></header>
     <div class="grid">
-      <label>Код бонуса<input data-f="code" required pattern="[A-Za-z0-9_]{1,30}" placeholder="FS100"></label>
+      <label>Промокод<input data-f="code" required pattern="[A-Za-z0-9_]{1,30}" placeholder="GIFT11"></label>
       <label>Название на лендинге<input data-f="label" required maxlength="60" placeholder="100 фриспинов"></label>
       <label>Вес<input data-f="weight" type="number" min="0" max="1000" step="1" value="1"></label>
       <label>Цвет сектора колеса (пусто — авто)
         <span class="img"><input data-picker type="color" value="#ffb800"><input data-f="color" pattern="#[0-9a-fA-F]{6}" placeholder="авто"></span>
       </label>
-      <label class="wide">Ссылка на проект (с кодом бонуса и UTM)<input data-f="url" type="url" required placeholder="https://casino.example/?bonus=FS100&utm_source=sms"></label>
+      <label class="wide">Своя ссылка — только если нужна не по шаблону проекта (пусто = собрать из проекта и UTM)<input data-f="url" type="url" placeholder="необязательно"></label>
+      <div class="links wide" data-target></div>
       <div class="wide img-slot"></div>
       <div class="links wide" data-links></div>
     </div>
