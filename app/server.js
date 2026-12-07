@@ -4,7 +4,9 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { validateCampaign, validateProject, bonusSlug, usedSlugs, upsertShortUrl, visitCount } = require('./lib');
+const {
+  validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
+} = require('./lib');
 
 const {
   PORT = 3000,
@@ -151,6 +153,35 @@ const server = http.createServer(async (req, res) => {
         // the bonus click goes through Shlink so it is counted; direct URL only when Shlink is off
         bonuses: c.bonuses.map(({ url: u, target: t, shortUrl: s, ...b }) => ({ ...b, go: s || t || u })),
       });
+    }
+
+    // live preview of bonus links while the campaign form is being edited
+    if (pathname === '/api/preview' && req.method === 'POST') {
+      if (!authed(req)) return unauthorized(res);
+      const b = await readJson(req, 100_000);
+      const tpl = projects[b.project]?.template;
+      const utm = { utm_source: b.utmSource, utm_medium: b.utmMedium, utm_campaign: b.utmCampaign };
+      const codes = Array.isArray(b.codes) ? b.codes.slice(0, 12) : [];
+      return send(res, 200, { targets: codes.map((c) => (tpl && /^[A-Za-z0-9_]{1,30}$/.test(c) ? buildUrl(tpl, c, utm) : '')) });
+    }
+
+    m = pathname.match(/^\/api\/campaigns\/([^/]+)\/stats$/);
+    if (m && req.method === 'GET') {
+      if (!authed(req)) return unauthorized(res);
+      const c = campaigns[decodeURIComponent(m[1])];
+      if (!c) return send(res, 404, { errors: ['Кампания не найдена'] });
+      if (!shlink) return send(res, 503, { errors: ['Shlink не подключён: статистики нет'] });
+      const days = [7, 30, 90].includes(Number(new URL(req.url, 'http://x').searchParams.get('days')))
+        ? Number(new URL(req.url, 'http://x').searchParams.get('days')) : 30;
+      const since = new Date(Date.now() - (days - 1) * 86400000);
+      since.setUTCHours(0, 0, 0, 0);
+      const [landing, ...bonusVisits] = await Promise.all([
+        fetchVisits(shlink, c.slug, since),
+        ...c.bonuses.map((b) => fetchVisits(shlink, bonusSlug(c.slug, b.code), since)),
+      ]);
+      return send(res, 200, aggregateVisits({
+        landing, days, bonuses: c.bonuses.map((b, i) => ({ code: b.code, label: b.label, visits: bonusVisits[i] })),
+      }));
     }
 
     if (pathname.startsWith('/api/projects')) {

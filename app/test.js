@@ -2,7 +2,34 @@
 // node test.js
 const test = require('node:test');
 const assert = require('node:assert');
-const { validateCampaign, validateProject, buildUrl, bonusSlug } = require('./lib');
+const { validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug } = require('./lib');
+
+test('analytics: bots excluded, daily buckets, conversion, breakdowns', () => {
+  const v = (date, country, ua, bot = false) => ({ date, potentialBot: bot, userAgent: ua, visitLocation: country ? { countryCode: 'PL', countryName: country } : null });
+  const android = 'Mozilla/5.0 (Linux; Android 14) Mobile';
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)';
+  const s = aggregateVisits({
+    days: 3,
+    now: new Date('2026-12-07T12:00:00Z'),
+    landing: [
+      v('2026-12-07T10:00:00+00:00', 'Poland', android),
+      v('2026-12-07T11:00:00+00:00', 'Poland', iphone),
+      v('2026-12-05T09:00:00+00:00', null, android),
+      v('2026-12-06T09:00:00+00:00', 'Poland', 'curl/8', true),
+    ],
+    bonuses: [
+      { code: 'A', label: 'Bonus A', visits: [v('2026-12-07T10:01:00+00:00', 'Poland', android)] },
+      { code: 'B', label: 'Bonus B', visits: [v('2026-12-07T10:02:00+00:00', 'Poland', 'bot', true)] },
+    ],
+  });
+  assert.deepStrictEqual(s.totals, { landing: 3, bonus: 1, conversion: 1 / 3, bots: 2 });
+  assert.deepStrictEqual(s.daily.map((d) => [d.date, d.landing, d.bonus]),
+    [['2026-12-05', 1, 0], ['2026-12-06', 0, 0], ['2026-12-07', 2, 1]]);
+  assert.deepStrictEqual(s.countries, [{ code: 'PL', name: 'PL', count: 2 }, { code: '', name: 'Не определена', count: 1 }]);
+  assert.deepStrictEqual(s.os, [{ name: 'Android', count: 2 }, { name: 'iOS', count: 1 }]);
+  assert.deepStrictEqual(s.bonuses.map((b) => [b.code, b.count]), [['A', 1], ['B', 0]]);
+  assert.strictEqual(osOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'Windows');
+});
 
 const UTM = { utm_source: 'tm', utm_medium: 'sms', utm_campaign: 'freespins' };
 

@@ -149,6 +149,69 @@ function validateCampaign(input, slug, projects = {}) {
   return { campaign, errors };
 }
 
+function osOf(ua = '') {
+  if (/Android/i.test(ua)) return 'Android';
+  if (/iPhone|iPad|iPod|iOS/i.test(ua)) return 'iOS';
+  if (/Windows/i.test(ua)) return 'Windows';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'macOS';
+  if (/Linux/i.test(ua)) return 'Linux';
+  return 'Другое';
+}
+
+const countBy = (items, key) => {
+  const m = new Map();
+  for (const it of items) { const k = key(it); m.set(k, (m.get(k) || 0) + 1); }
+  return [...m].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+};
+
+// Shlink visits of the campaign link (landing) and of each bonus link -> numbers for the admin dashboard.
+function aggregateVisits({ landing, bonuses, days, now = new Date() }) {
+  const human = (v) => !v.potentialBot;
+  const land = landing.filter(human);
+  const picks = bonuses.map((b) => ({ ...b, visits: b.visits.filter(human) }));
+  const allPicks = picks.flatMap((b) => b.visits);
+  const day = (v) => v.date.slice(0, 10);
+  const byDay = (list) => { const m = {}; for (const v of list) m[day(v)] = (m[day(v)] || 0) + 1; return m; };
+  const landDays = byDay(land);
+  const pickDays = byDay(allPicks);
+  const daily = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * 86400000).toISOString().slice(0, 10);
+    daily.push({ date: d, landing: landDays[d] || 0, bonus: pickDays[d] || 0 });
+  }
+  return {
+    totals: {
+      landing: land.length,
+      bonus: allPicks.length,
+      conversion: land.length ? allPicks.length / land.length : null,
+      bots: landing.length - land.length + bonuses.reduce((s, b) => s + b.visits.length, 0) - allPicks.length,
+    },
+    daily,
+    // code lets the admin show the country name in Russian
+    countries: countBy(land, (v) => v.visitLocation?.countryCode || v.visitLocation?.countryName || '')
+      .map(({ name, count }) => ({ code: /^[A-Z]{2}$/.test(name) ? name : '', name: name || 'Не определена', count })),
+    os: countBy(land, (v) => osOf(v.userAgent)),
+    bonuses: picks.map((b) => ({ name: b.label, code: b.code, count: b.visits.length })).sort((a, b) => b.count - a.count),
+  };
+}
+
+// shortcut: reads at most 20 pages x 5000 visits per link; aggregate in the DB when campaigns get larger
+async function fetchVisits(cfg, slug, since) {
+  const out = [];
+  for (let page = 1; page <= 20; page++) {
+    const q = new URLSearchParams({ startDate: since.toISOString(), itemsPerPage: '5000', page: String(page) });
+    const r = await fetch(`${cfg.base}/rest/v3/short-urls/${encodeURIComponent(slug)}/visits?${q}`, {
+      headers: { 'X-Api-Key': cfg.apiKey, Accept: 'application/json' },
+    });
+    if (r.status === 404) return out;
+    if (!r.ok) throw new Error(`Shlink ${r.status} для «${slug}»`);
+    const { visits } = await r.json();
+    out.push(...visits.data);
+    if (page >= (visits.pagination?.pagesCount || 1)) break;
+  }
+  return out;
+}
+
 // Shlink REST API v3. Update first, create if the slug does not exist yet.
 async function upsertShortUrl(cfg, slug, longUrl, title) {
   const headers = { 'X-Api-Key': cfg.apiKey, 'Content-Type': 'application/json', Accept: 'application/json' };
@@ -177,4 +240,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { validateCampaign, validateProject, buildUrl, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

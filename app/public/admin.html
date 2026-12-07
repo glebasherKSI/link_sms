@@ -3,163 +3,343 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Бонусные кампании — админка</title>
+<title>gotzy.link — админка</title>
 <style>
-  :root { --line: #d9dbe1; --muted: #687083; --accent: #3b5bdb; --err: #c92a2a; }
+  :root {
+    --bg: #f4f5f7; --card: #fff; --line: #e4e6eb; --line-strong: #d3d6dd;
+    --ink: #17191e; --muted: #6b7280; --faint: #9aa0aa;
+    --primary: #2f5bea; --primary-ink: #fff; --primary-soft: #eef2fe;
+    --ok: #127a2e; --ok-soft: #e7f6ec; --err: #c62828; --err-soft: #fdecec;
+    --s1: #257de0; --s2: #f47230; --grid: #e7e7e7; --axis: #c2c2c2;
+    --r: 10px;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #1c1f26; background: #f4f5f8; display: grid; grid-template-columns: 280px 1fr; min-height: 100vh; }
-  aside { background: #fff; border-right: 1px solid var(--line); padding: 16px; }
-  aside h1 { font-size: 16px; margin: 0 0 12px; }
-  aside ul { list-style: none; padding: 0; margin: 12px 0 0; }
-  aside li button { width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 8px; cursor: pointer; font: inherit; }
-  aside li button:hover, aside li button[aria-current="true"] { background: #eef1fb; }
-  aside small { display: block; color: var(--muted); }
-  main { padding: 24px; max-width: 980px; }
-  fieldset { border: 1px solid var(--line); border-radius: 8px; background: #fff; margin: 0 0 16px; padding: 16px; }
-  legend { font-weight: 600; padding: 0 4px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-  label, .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
-  label.inline { flex-direction: row; align-items: center; gap: 8px; color: inherit; }
-  input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; color: #1c1f26; background: #fff; }
-  input[type=color] { padding: 2px; height: 36px; }
-  textarea { min-height: 80px; resize: vertical; }
-  .wide { grid-column: 1 / -1; }
-  button.primary, button.secondary { font: inherit; border-radius: 6px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--accent); }
-  button.primary { background: var(--accent); color: #fff; }
-  button.secondary { background: #fff; color: var(--accent); }
-  button.danger { border-color: var(--err); color: var(--err); }
-  .img { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .img input[type=text] { flex: 1; min-width: 160px; }
-  .img input[type=file] { max-width: 220px; }
-  #images { grid-template-columns: 1fr; }
-  .img img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: #eee; }
-  .img img[src=""] { visibility: hidden; }
-  .bonus { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
-  .bonus header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 600; }
-  .links { font-size: 13px; color: var(--muted); word-break: break-all; }
-  .links a { color: var(--accent); }
-  #errors { color: var(--err); white-space: pre-line; }
-  #status { color: #2b8a3e; }
-  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: sticky; bottom: 0; background: #f4f5f8; padding: 12px 0; }
-  .empty { color: var(--muted); margin-top: 40px; }
-  .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
-  .tabs button { flex: 1; font: inherit; padding: 7px; border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; }
-  .tabs button[aria-current="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
-  table.projects { width: 100%; border-collapse: collapse; background: #fff; margin-bottom: 12px; }
-  table.projects th, table.projects td { border-bottom: 1px solid var(--line); padding: 6px; text-align: left; vertical-align: top; }
-  table.projects input { width: 100%; }
-  table.projects td:nth-child(1) { width: 90px; }
-  table.projects td:nth-child(2) { width: 120px; }
-  table.projects td:nth-child(4) { width: 70px; text-align: center; }
-  table.projects td:nth-child(5) { width: 170px; white-space: nowrap; }
-  #projectStatus { white-space: pre-line; margin-top: 8px; }
-  code { background: #eef1fb; padding: 0 4px; border-radius: 4px; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); display: flex; flex-direction: column; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  a { color: var(--primary); }
+  [hidden] { display: none !important; }
+
+  /* top bar */
+  .topbar { display: flex; align-items: center; gap: 24px; height: 56px; padding: 0 20px; background: #111522; color: #fff; flex: none; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .01em; }
+  .brand .logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #ffb800, #ff6a3d); display: grid; place-items: center; color: #111; font-weight: 900; }
+  .brand small { color: #9aa3b8; font-weight: 500; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { background: none; border: 0; color: #b8c0d4; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+  .tabs button:hover { color: #fff; background: #ffffff12; }
+  .tabs button[aria-current="true"] { color: #fff; background: #ffffff1f; }
+
+  .shell { flex: 1; display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+  .shell.full { grid-template-columns: 1fr; }
+  .shell.full aside { display: none; }
+
+  /* sidebar */
+  aside { background: var(--card); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .side-head { padding: 14px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+  #list { list-style: none; margin: 0; padding: 8px; overflow: auto; }
+  #list button { width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px; cursor: pointer; display: grid; gap: 2px; }
+  #list button:hover { background: #f5f6f8; }
+  #list button[aria-current="true"] { background: var(--primary-soft); }
+  #list .t { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  #list .m { color: var(--muted); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+  .dot.off { background: var(--faint); }
+  #list .none { color: var(--muted); padding: 10px; }
+
+  main { overflow: auto; padding: 24px 28px 80px; min-width: 0; }
+  .wrap { max-width: 1040px; margin: 0 auto; }
+
+  /* controls */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: #fff; cursor: pointer; font-weight: 600; white-space: nowrap; transition: background .15s, border-color .15s, transform .1s; }
+  .btn:hover { border-color: #b9bec8; background: #fafbfc; }
+  .btn:active { transform: scale(.97); }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+  .btn.primary:hover { background: #2549c7; }
+  .btn.danger { color: var(--err); border-color: #f0c4c4; }
+  .btn.danger:hover { background: var(--err-soft); }
+  .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
+  .btn.ghost:hover { background: #f1f2f4; color: var(--ink); }
+  .btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
+  :is(.btn, input, select, textarea, summary, #list button, .tabs button, .seg button):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+  label, .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); min-width: 0; }
+  input, select, textarea { height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font-weight: 400; font-size: 14px; color: var(--ink); width: 100%; transition: border-color .15s, box-shadow .15s; }
+  input:hover, select:hover, textarea:hover { border-color: #b9bec8; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px #2f5bea26; }
+  input[readonly] { background: #f6f7f9; color: var(--muted); }
+  textarea { height: auto; min-height: 84px; padding: 8px 10px; resize: vertical; }
+  input[type=color] { width: 44px; padding: 3px; flex: none; }
+  input[type=checkbox] { width: 16px; height: 16px; }
+  .check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; font-weight: 500; }
+  .hint { color: var(--muted); font-size: 12px; font-weight: 400; margin: 0; }
+  code { font: 12px ui-monospace, Consolas, monospace; background: #f1f3f6; padding: 1px 5px; border-radius: 4px; }
+
+  /* editor */
+  .editor-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }
+  .editor-head h1 { font-size: 22px; margin: 0; line-height: 1.2; }
+  .editor-head .sub { color: var(--muted); margin-top: 4px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #f1f2f4; color: var(--muted); }
+  .pill.on { background: var(--ok-soft); color: var(--ok); }
+  .head-actions { display: flex; gap: 8px; flex: none; }
+  .subtabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  .subtabs button { background: none; border: 0; padding: 10px 14px; cursor: pointer; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .subtabs button[aria-current="true"] { color: var(--ink); border-bottom-color: var(--primary); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+  .card > h2, .card > h3 { margin: 0 0 14px; font-size: 15px; }
+  .card > h2 small, .card > h3 small { color: var(--muted); font-weight: 500; margin-left: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  .span-all { grid-column: 1 / -1; }
+  .span-2 { grid-column: span 2; }
+
+  .shortlink { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #f7f8fa; border: 1px dashed var(--line-strong); border-radius: 8px; font-weight: 600; flex-wrap: wrap; }
+  .shortlink a { font: 600 14px ui-monospace, Consolas, monospace; text-decoration: none; }
+  .shortlink .muted { color: var(--muted); font-weight: 500; }
+
+  /* images */
+  .img { display: flex; gap: 8px; align-items: center; }
+  .img img { width: 36px; height: 36px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 10px 10px; flex: none; }
+  .img input[type=text] { flex: 1; min-width: 120px; }
+  .img input[type=file] { display: none; }
+
+  /* bonuses */
+  .bonus { border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin-bottom: 12px; background: #fcfcfd; }
+  .bonus-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .bonus-head .n { font-weight: 700; }
+  .bonus-head .grow { flex: 1; }
+  .bonus-grid { display: grid; grid-template-columns: 150px 1fr 90px 150px; gap: 12px; }
+  .color-pair { display: flex; gap: 6px; }
+  .target { margin-top: 10px; display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: #f1f5ff; min-width: 0; }
+  .target b { flex: none; color: var(--muted); font-weight: 600; }
+  .target a { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; text-decoration: none; }
+  .target .warn { color: var(--err); }
+  .bonus details { margin-top: 8px; }
+  .bonus summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; width: fit-content; }
+  .bonus details[open] summary { margin-bottom: 6px; }
+  .bonus .img-slot { margin-top: 10px; }
+  .bonus .foot { margin-top: 10px; color: var(--muted); font-size: 12px; display: flex; gap: 12px; flex-wrap: wrap; }
+
+  .savebar { position: sticky; bottom: -80px; display: flex; gap: 10px; align-items: center; padding: 14px 0; background: linear-gradient(transparent, var(--bg) 30%); }
+  #status { color: var(--ok); font-weight: 600; }
+  #errors { color: var(--err); white-space: pre-line; background: var(--err-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+  #errors:empty { display: none; }
+
+  .empty { text-align: center; color: var(--muted); padding: 80px 20px; }
+  .empty h2 { color: var(--ink); margin: 0 0 6px; font-size: 18px; }
+
+  /* projects */
+  table.projects { width: 100%; border-collapse: collapse; }
+  table.projects th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 0 8px 8px; border-bottom: 1px solid var(--line); }
+  table.projects td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.projects td:nth-child(1) { width: 100px; }
+  table.projects td:nth-child(2) { width: 130px; }
+  table.projects td:nth-child(4) { width: 80px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+  table.projects td:nth-child(5) { width: 1%; white-space: nowrap; }
+  table.projects input { font-size: 13px; }
+  table.projects td:nth-child(3) input { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  #projectStatus { white-space: pre-line; margin-top: 12px; font-weight: 600; }
+
+  /* analytics */
+  .stats-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+  .seg { display: inline-flex; background: #e9ebef; border-radius: 9px; padding: 3px; }
+  .seg button { border: 0; background: none; padding: 6px 12px; border-radius: 7px; cursor: pointer; font-weight: 600; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px #0002; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 12px; font-weight: 600; }
+  .kpi .value { font-size: 28px; font-weight: 700; margin-top: 2px; }
+  .kpi .note { color: var(--muted); font-size: 12px; }
+  .legend { display: flex; gap: 16px; color: var(--muted); font-size: 12px; margin: -6px 0 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart text { font: 11px system-ui, sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; pointer-events: none; background: #111522; color: #fff; border-radius: 8px; padding: 8px 10px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -100%); margin-top: -10px; z-index: 2; }
+  .tip b { display: block; margin-bottom: 2px; }
+  .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .cols .card { margin: 0; }
+  .bars { display: grid; gap: 10px; }
+  .bar-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 13px; }
+  .bar-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-row .val { font-variant-numeric: tabular-nums; color: var(--muted); text-align: right; }
+  .bar-row .val b { color: var(--ink); }
+  .bar-track { grid-column: 1 / -1; height: 8px; background: #f0f1f4; border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--s1); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .muted-box { color: var(--muted); text-align: center; padding: 28px 0; }
+
+  @media (max-width: 1100px) { .cols { grid-template-columns: 1fr 1fr; } .kpis { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 860px) {
+    .shell { grid-template-columns: 1fr; } aside { max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .bonus-grid { grid-template-columns: 1fr 1fr; } .cols { grid-template-columns: 1fr; }
+    .editor-head { flex-direction: column; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<aside>
-  <nav class="tabs">
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true">g</span>gotzy.link <small>админка</small></div>
+  <nav class="tabs" aria-label="Разделы">
     <button type="button" id="tabCampaigns" aria-current="true">Кампании</button>
     <button type="button" id="tabProjects">Проекты</button>
   </nav>
-  <button class="primary" id="new" type="button">+ Новая кампания</button>
-  <ul id="list"></ul>
-</aside>
-<main>
-  <section id="projectsView" hidden>
-    <h2>Проекты</h2>
-    <p class="links">Шаблон ссылки проекта: вместо промокода напишите <code>{code}</code>. UTM-метки кампании и <code>utm_content</code> (промокод строчными) добавятся сами.
-      Если поменять шаблон, все кампании проекта пересохранятся, и короткие ссылки из уже отправленных рассылок поведут на новый адрес.</p>
-    <table class="projects">
-      <thead><tr><th>id</th><th>Название</th><th>Шаблон ссылки</th><th>Кампаний</th><th></th></tr></thead>
-      <tbody id="projectRows"></tbody>
-    </table>
-    <button class="secondary" type="button" id="addProject">+ Добавить проект</button>
-    <div id="projectStatus" role="status"></div>
-  </section>
+</header>
 
-  <p class="empty" id="empty">Выберите кампанию слева или создайте новую.</p>
-  <form id="form" hidden>
-    <fieldset>
-      <legend>Ссылка</legend>
-      <div class="grid">
-        <label>Slug (адрес кампании)<input name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,39}" placeholder="spring-de"></label>
-        <label>Механика
-          <select name="mechanic">
-            <option value="choice">Выбор бонуса (карточки)</option>
-            <option value="boxes">Сундуки (случайный)</option>
-            <option value="wheel">Колесо (случайный)</option>
-          </select>
-        </label>
-        <label class="inline"><input type="checkbox" name="active" checked> Кампания активна</label>
-        <label>Проект (из справочника)<select name="project"></select></label>
-        <label>utm_source<input name="utmSource" maxlength="60" placeholder="tm"></label>
-        <label>utm_medium<input name="utmMedium" maxlength="60" placeholder="sms"></label>
-        <label>utm_campaign<input name="utmCampaign" maxlength="100" placeholder="freespins"></label>
-        <div class="links wide" id="campaignLinks"></div>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Текст</legend>
-      <div class="grid">
-        <label class="wide">Заголовок<input name="title" required maxlength="100"></label>
-        <label class="wide">Подзаголовок<input name="subtitle" maxlength="300"></label>
-        <label>Кнопка запуска (колесо/сундук)<input name="spinText" maxlength="40" placeholder="Крутить"></label>
-        <label>Кнопка перехода<input name="buttonText" maxlength="40" placeholder="Забрать бонус"></label>
-        <label class="wide">Условия акции (показываются внизу)<textarea name="terms" maxlength="2000"></textarea></label>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Графика</legend>
-      <div class="grid">
-        <label>Акцентный цвет<input type="color" name="accent" value="#ffb800"></label>
-        <label>Цвет фона<input type="color" name="bg" value="#14101f"></label>
-        <label>Шрифт подписей на колесе
-          <select name="labelFont">
-            <option value="heavy">Жирный (Arial Black)</option>
-            <option value="condensed">Узкий (Impact)</option>
-            <option value="serif">С засечками (Georgia)</option>
-            <option value="system">Системный</option>
-          </select>
-        </label>
-        <div class="wide grid" id="images"></div>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Бонусы</legend>
-      <p class="links">«Вес» задаёт шанс выпадения для колеса и сундуков: шанс = вес / сумма весов. Шансы показываются на лендинге. Для режима «Выбор» вес не используется.</p>
-      <div id="bonuses"></div>
-      <button class="secondary" type="button" id="addBonus">+ Добавить бонус</button>
-    </fieldset>
-
-    <div class="actions">
-      <button class="primary" type="submit">Сохранить</button>
-      <button class="secondary" type="button" id="preview">Открыть лендинг</button>
-      <button class="secondary danger" type="button" id="delete">Удалить</button>
-      <span id="status" role="status"></span>
+<div class="shell" id="shell">
+  <aside>
+    <div class="side-head">
+      <button class="btn primary" id="new" type="button">+ Новая кампания</button>
+      <input id="search" type="search" placeholder="Поиск по названию, slug, проекту" aria-label="Поиск кампании">
     </div>
-    <div id="errors" role="alert"></div>
-  </form>
-</main>
+    <ul id="list"></ul>
+  </aside>
+
+  <main>
+    <div class="wrap">
+      <section id="projectsView" hidden>
+        <div class="editor-head">
+          <div><h1>Проекты</h1>
+            <div class="sub">Шаблон ссылки: на месте промокода — <code>{code}</code>. UTM-метки кампании и <code>utm_content</code> (промокод строчными) добавятся сами.</div>
+          </div>
+          <div class="head-actions"><button class="btn primary" type="button" id="addProject">+ Проект</button></div>
+        </div>
+        <div class="card">
+          <table class="projects">
+            <thead><tr><th>id</th><th>Название</th><th>Шаблон ссылки</th><th>Кампаний</th><th></th></tr></thead>
+            <tbody id="projectRows"></tbody>
+          </table>
+          <p class="hint" style="margin-top:12px">Если поменять шаблон и сохранить, все кампании проекта пересохранятся — короткие ссылки из уже отправленных рассылок поведут на новый адрес.</p>
+          <div id="projectStatus" role="status"></div>
+        </div>
+      </section>
+
+      <div class="empty" id="empty">
+        <h2>Выберите кампанию</h2>
+        <p>Слева — список кампаний. Или создайте новую.</p>
+      </div>
+
+      <form id="form" hidden novalidate>
+        <div class="editor-head">
+          <div>
+            <h1 id="formTitle">Новая кампания</h1>
+            <div class="sub" id="formSub"></div>
+          </div>
+          <div class="head-actions">
+            <button class="btn" type="button" id="preview">Открыть лендинг ↗</button>
+            <button class="btn primary" type="submit">Сохранить</button>
+          </div>
+        </div>
+
+        <div class="subtabs" role="tablist">
+          <button type="button" data-view="settings" aria-current="true">Настройки</button>
+          <button type="button" data-view="stats" id="statsTab">Аналитика</button>
+        </div>
+
+        <div id="errors" role="alert"></div>
+
+        <div id="settingsView">
+          <section class="card">
+            <h2>Ссылка и проект</h2>
+            <div class="grid">
+              <label>Адрес кампании (slug)<input name="slug" required placeholder="rox-pl-dec"></label>
+              <label>Проект<select name="project"></select></label>
+              <label>Механика
+                <select name="mechanic">
+                  <option value="choice">Выбор бонуса (карточки)</option>
+                  <option value="boxes">Сундуки (случайный)</option>
+                  <option value="wheel">Колесо (случайный)</option>
+                </select>
+              </label>
+              <label class="check" style="align-self:end;height:36px"><input type="checkbox" name="active" checked> Кампания активна</label>
+              <label>utm_source<input name="utmSource" placeholder="tm"></label>
+              <label>utm_medium<input name="utmMedium" placeholder="sms"></label>
+              <label>utm_campaign<input name="utmCampaign" placeholder="freespins"></label>
+              <div class="span-all" id="campaignLinks"></div>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>Тексты</h2>
+            <div class="grid">
+              <label class="span-all">Заголовок<input name="title" required maxlength="100"></label>
+              <label class="span-all">Подзаголовок<input name="subtitle" maxlength="300"></label>
+              <label>Кнопка запуска<input name="spinText" maxlength="40" placeholder="Крутить"></label>
+              <label>Кнопка перехода<input name="buttonText" maxlength="40" placeholder="Забрать бонус"></label>
+              <label class="span-all">Условия акции<textarea name="terms" maxlength="2000"></textarea></label>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>Оформление</h2>
+            <div class="grid">
+              <label>Акцентный цвет<input type="color" name="accent" value="#ffb800"></label>
+              <label>Цвет фона<input type="color" name="bg" value="#14101f"></label>
+              <label>Шрифт на колесе
+                <select name="labelFont">
+                  <option value="heavy">Жирный (Arial Black)</option>
+                  <option value="condensed">Узкий (Impact)</option>
+                  <option value="serif">С засечками (Georgia)</option>
+                  <option value="system">Системный</option>
+                </select>
+              </label>
+              <div class="span-all grid" id="images" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))"></div>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>Бонусы <small>вес = шанс выпадения для колеса и сундуков, показывается на лендинге</small></h2>
+            <div id="bonuses"></div>
+            <button class="btn" type="button" id="addBonus">+ Бонус</button>
+          </section>
+
+          <div class="savebar">
+            <button class="btn primary" type="submit">Сохранить</button>
+            <span id="status" role="status"></span>
+            <span style="flex:1"></span>
+            <button class="btn danger" type="button" id="delete">Удалить кампанию</button>
+          </div>
+        </div>
+
+        <div id="statsView" hidden>
+          <div class="stats-toolbar">
+            <div class="seg" role="group" aria-label="Период">
+              <button type="button" data-days="7" aria-pressed="false">7 дней</button>
+              <button type="button" data-days="30" aria-pressed="true">30 дней</button>
+              <button type="button" data-days="90" aria-pressed="false">90 дней</button>
+            </div>
+            <button class="btn ghost sm" type="button" id="refreshStats">Обновить</button>
+            <span class="hint" id="statsNote"></span>
+          </div>
+          <div id="statsBody"></div>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
 
 <template id="bonusTpl">
   <div class="bonus">
-    <header><span class="n"></span><button class="secondary danger" type="button" data-remove>Удалить</button></header>
-    <div class="grid">
-      <label>Промокод<input data-f="code" required pattern="[A-Za-z0-9_]{1,30}" placeholder="GIFT11"></label>
-      <label>Название на лендинге<input data-f="label" required maxlength="60" placeholder="100 фриспинов"></label>
-      <label>Вес<input data-f="weight" type="number" min="0" max="1000" step="1" value="1"></label>
-      <label>Цвет сектора колеса (пусто — авто)
-        <span class="img"><input data-picker type="color" value="#ffb800"><input data-f="color" pattern="#[0-9a-fA-F]{6}" placeholder="авто"></span>
-      </label>
-      <label class="wide">Своя ссылка — только если нужна не по шаблону проекта (пусто = собрать из проекта и UTM)<input data-f="url" type="url" placeholder="необязательно"></label>
-      <div class="links wide" data-target></div>
-      <div class="wide img-slot"></div>
-      <div class="links wide" data-links></div>
+    <div class="bonus-head">
+      <span class="n"></span><span class="pill" data-visits hidden></span><span class="grow"></span>
+      <button class="btn ghost sm" type="button" data-remove>Удалить</button>
     </div>
+    <div class="bonus-grid">
+      <label>Промокод<input data-f="code" placeholder="GIFT11" autocomplete="off"></label>
+      <label>Название на лендинге<input data-f="label" maxlength="60" placeholder="100 фриспинов"></label>
+      <label>Вес<input data-f="weight" type="number" min="0" max="1000" step="1" value="1"></label>
+      <div class="field">Цвет сектора
+        <span class="color-pair"><input data-picker type="color" value="#ffb800" aria-label="Выбрать цвет"><input data-f="color" placeholder="авто" aria-label="Цвет сектора"></span>
+      </div>
+    </div>
+    <div class="target"><b>Ссылка →</b><span data-target></span></div>
+    <details>
+      <summary>Своя ссылка вместо шаблона проекта</summary>
+      <input data-f="url" type="url" placeholder="https://… (пусто — собрать из проекта и UTM)">
+    </details>
+    <div class="img-slot"></div>
+    <div class="foot" data-links></div>
   </div>
 </template>
 

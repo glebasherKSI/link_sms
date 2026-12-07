@@ -1,24 +1,36 @@
 'use strict';
 
-const $ = (s, el = document) => el.querySelector(s);
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids.filter((k) => k != null));
+  e.append(...kids.filter((k) => k != null && k !== false));
   return e;
 }
+const svgEl = (tag, attrs = {}) => {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+};
+const fmt = (n) => n.toLocaleString('ru-RU');
+const regionName = new Intl.DisplayNames(['ru'], { type: 'region' });
+const pct = (x) => (x == null ? '—' : `${(x * 100).toFixed(1).replace(/\.0$/, '')}%`);
 
 const form = $('#form');
 const IMAGES = [
-  ['background', 'Фон страницы'],
   ['logo', 'Логотип'],
-  ['wheelFrame', 'Колесо: рамка/обод — PNG с прозрачной серединой, квадрат (вместо встроенной рамки с огоньками)'],
-  ['wheelPointer', 'Колесо: указатель — PNG, остриём вниз'],
-  ['wheelCenter', 'Колесо: центр — логотип или кнопка в центре'],
-  ['boxImage', 'Закрытый сундук (для механики «Сундуки»)'],
+  ['background', 'Фон страницы'],
+  ['wheelCenter', 'Колесо: центр (логотип)'],
+  ['wheelPointer', 'Колесо: указатель (PNG, остриём вниз)'],
+  ['wheelFrame', 'Колесо: рамка/обод (PNG, прозрачная середина)'],
+  ['boxImage', 'Закрытый сундук'],
 ];
 let campaigns = [];
 let projects = [];
 let current = null; // slug being edited; null = new campaign
+let statsDays = 30;
+
+// ---------- shared bits ----------
 
 function imageField(container, name, title, value = '') {
   const img = el('img', { alt: '' });
@@ -38,44 +50,99 @@ function imageField(container, name, title, value = '') {
     r.onload = () => set(r.result, '(загруженный файл)');
     r.readAsDataURL(f);
   });
-  const clear = el('button', { type: 'button', className: 'secondary', textContent: 'Убрать' });
+  const upload = el('button', { type: 'button', className: 'btn sm', textContent: 'Файл…' });
+  upload.addEventListener('click', () => file.click());
+  const clear = el('button', { type: 'button', className: 'btn ghost sm', textContent: '✕', title: 'Убрать картинку' });
   clear.addEventListener('click', () => { set(''); file.value = ''; });
-  row.append(img, url, file, clear);
-  container.append(el('div', { className: 'field' }, el('span', { textContent: title }), row));
+  row.append(img, url, upload, clear, file);
+  container.append(el('div', { className: 'field' }, title, row));
 }
 
 const imageValue = (scope, name) => $(`[data-img="${name}"]`, scope).dataset.value;
 
-function shortLink(text, url, visits) {
-  if (!url) return el('div', { textContent: `${text}: Shlink не подключён, ссылка не создана` });
-  return el('div', {}, `${text}: `, el('a', { href: url, target: '_blank', rel: 'noopener', textContent: url }),
-    visits != null ? ` · переходов: ${visits}` : '');
+function copyButton(text) {
+  const b = el('button', { type: 'button', className: 'btn sm', textContent: 'Копировать' });
+  b.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(text);
+    b.textContent = 'Скопировано ✓';
+    setTimeout(() => { b.textContent = 'Копировать'; }, 1500);
+  });
+  return b;
 }
+
+// ---------- campaigns: bonuses ----------
 
 function addBonus(b = {}) {
   const node = $('#bonusTpl').content.firstElementChild.cloneNode(true);
   for (const f of ['code', 'label', 'url', 'weight', 'color']) if (b[f] != null) $(`[data-f="${f}"]`, node).value = b[f];
-  const text = $('[data-f="color"]', node);
+  const color = $('[data-f="color"]', node);
   const picker = $('[data-picker]', node);
   if (b.color) picker.value = b.color;
-  picker.addEventListener('input', () => { text.value = picker.value; });
+  picker.addEventListener('input', () => { color.value = picker.value; });
+  if (b.url) $('details', node).open = true;
   imageField($('.img-slot', node), 'image', 'Картинка бонуса (карточка / открытый сундук)', b.image || '');
-  if (b.code) $('[data-links]', node).append(shortLink('Короткая ссылка бонуса', b.shortUrl, b.visits));
-  if (b.target) $('[data-target]', node).append('Ведёт на: ', el('a', { href: b.target, target: '_blank', rel: 'noopener', textContent: b.target }));
+  if (b.visits != null) {
+    const v = $('[data-visits]', node);
+    v.hidden = false;
+    v.textContent = `${fmt(b.visits)} перех.`;
+  }
+  if (b.shortUrl) {
+    $('[data-links]', node).append(el('span', {}, 'Короткая ссылка бонуса: ',
+      el('a', { href: b.shortUrl, target: '_blank', rel: 'noopener', textContent: b.shortUrl })));
+  }
   $('[data-remove]', node).addEventListener('click', () => { node.remove(); renumber(); });
   $('#bonuses').append(node);
   renumber();
 }
 
 function renumber() {
-  document.querySelectorAll('#bonuses .bonus .n').forEach((n, i) => { n.textContent = `Бонус ${i + 1}`; });
+  $$('#bonuses .bonus .n').forEach((n, i) => { n.textContent = `Бонус ${i + 1}`; });
+}
+
+// Live link under each bonus: own link if set, otherwise built by the server from the project template.
+let previewTimer;
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(updatePreview, 200);
+}
+async function updatePreview() {
+  const e = form.elements;
+  const rows = $$('#bonuses .bonus');
+  const codes = rows.map((n) => $('[data-f="code"]', n).value.trim());
+  let targets = codes.map(() => '');
+  if (e.project.value) {
+    const r = await fetch('/api/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project: e.project.value, utmSource: e.utmSource.value, utmMedium: e.utmMedium.value, utmCampaign: e.utmCampaign.value, codes }),
+    });
+    if (r.ok) ({ targets } = await r.json());
+  }
+  rows.forEach((n, i) => {
+    const own = $('[data-f="url"]', n).value.trim();
+    const link = own || targets[i];
+    const out = $('[data-target]', n);
+    if (link) out.replaceChildren(el('a', { href: link, target: '_blank', rel: 'noopener', textContent: link }), own ? ' (своя)' : '');
+    else if (!e.project.value) out.replaceChildren(el('span', { className: 'warn', textContent: 'выберите проект кампании или укажите свою ссылку' }));
+    else out.replaceChildren(el('span', { className: 'warn', textContent: codes[i] ? 'промокод: только латиница, цифры и _' : 'введите промокод' }));
+  });
+}
+form.addEventListener('input', (ev) => {
+  if (ev.target.matches('[data-f="code"], [data-f="url"], [name^="utm"]')) schedulePreview();
+});
+form.addEventListener('change', (ev) => { if (ev.target.name === 'project') schedulePreview(); });
+
+// ---------- campaigns: form ----------
+
+function fillProjectSelect() {
+  form.elements.project.replaceChildren(el('option', { value: '', textContent: '— без проекта (свои ссылки) —' }),
+    ...projects.map((p) => el('option', { value: p.id, textContent: p.name })));
 }
 
 function edit(c) {
   current = c ? c.slug : null;
   form.reset();
-  form.dataset.open = '1';
   form.hidden = false;
+  form.dataset.open = '1';
   $('#empty').hidden = true;
   $('#errors').textContent = '';
   $('#status').textContent = '';
@@ -94,10 +161,24 @@ function edit(c) {
   IMAGES.forEach(([name, title]) => imageField($('#images'), name, title, v[name] || ''));
   $('#bonuses').replaceChildren();
   v.bonuses.forEach(addBonus);
-  $('#campaignLinks').replaceChildren(c ? shortLink('Ссылка для рассылки', c.shortUrl, c.visits) : '');
+
+  $('#formTitle').textContent = c ? c.title : 'Новая кампания';
+  const projectName = projects.find((p) => p.id === v.project)?.name;
+  $('#formSub').replaceChildren(...(c ? [
+    el('span', { className: `pill${c.active ? ' on' : ''}`, textContent: c.active ? '● активна' : 'выключена' }),
+    projectName ? el('span', { className: 'pill', textContent: projectName }) : null,
+    c.visits != null ? el('span', { textContent: `${fmt(c.visits)} переходов за всё время` }) : null,
+  ] : [el('span', { textContent: 'заполните поля и сохраните' })]).filter(Boolean));
+  $('#campaignLinks').replaceChildren(c?.shortUrl
+    ? el('div', { className: 'shortlink' }, 'Ссылка для рассылки:',
+      el('a', { href: c.shortUrl, target: '_blank', rel: 'noopener', textContent: c.shortUrl }), copyButton(c.shortUrl))
+    : el('p', { className: 'hint', textContent: c ? 'Shlink не подключён: короткая ссылка не создана.' : 'Короткая ссылка появится после сохранения.' }));
   $('#delete').hidden = !c;
   $('#preview').hidden = !c;
+  $('#statsTab').hidden = !c;
+  showView('settings');
   renderList();
+  updatePreview();
 }
 
 function collect() {
@@ -117,7 +198,7 @@ function collect() {
     accent: e.accent.value,
     bg: e.bg.value,
     labelFont: e.labelFont.value,
-    bonuses: [...document.querySelectorAll('#bonuses .bonus')].map((n) => ({
+    bonuses: $$('#bonuses .bonus').map((n) => ({
       code: $('[data-f="code"]', n).value,
       label: $('[data-f="label"]', n).value,
       url: $('[data-f="url"]', n).value,
@@ -130,20 +211,19 @@ function collect() {
   return data;
 }
 
-function fillProjectSelect() {
-  form.elements.project.replaceChildren(el('option', { value: '', textContent: '— без проекта (свои ссылки) —' }),
-    ...projects.map((p) => el('option', { value: p.id, textContent: p.name })));
-}
-
 function renderList() {
-  const projectName = (id) => projects.find((p) => p.id === id)?.name;
-  $('#list').replaceChildren(...campaigns.map((c) => {
-    const meta = [c.slug, projectName(c.project), c.active ? 'активна' : 'выключена', c.visits != null ? `${c.visits} перех.` : null];
-    const b = el('button', { type: 'button' }, c.title, el('small', { textContent: meta.filter(Boolean).join(' · ') }));
+  const q = $('#search').value.trim().toLowerCase();
+  const projectName = (id) => projects.find((p) => p.id === id)?.name || '';
+  const shown = campaigns.filter((c) => !q || [c.title, c.slug, projectName(c.project)].some((s) => s.toLowerCase().includes(q)));
+  $('#list').replaceChildren(...shown.map((c) => {
+    const b = el('button', { type: 'button' },
+      el('span', { className: 't' }, el('span', { className: `dot${c.active ? '' : ' off'}` }), c.title),
+      el('span', { className: 'm', textContent: [c.slug, projectName(c.project), c.visits != null ? `${fmt(c.visits)} перех.` : ''].filter(Boolean).join(' · ') }));
     b.setAttribute('aria-current', String(c.slug === current));
     b.addEventListener('click', () => edit(c));
     return el('li', {}, b);
   }));
+  if (!shown.length) $('#list').append(el('li', { className: 'none', textContent: q ? 'Ничего не найдено' : 'Кампаний пока нет' }));
 }
 
 async function load() {
@@ -156,21 +236,187 @@ async function load() {
   renderProjects();
 }
 
-// ---- projects ----
+form.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const slug = form.elements.slug.value.trim();
+  $('#errors').textContent = '';
+  $('#status').textContent = 'Сохраняю…';
+  const r = await fetch(`/api/campaigns/${encodeURIComponent(slug)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(collect()),
+  });
+  const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  if (!r.ok) {
+    $('#status').textContent = '';
+    $('#errors').textContent = (body.errors || [`Ошибка ${r.status}`]).join('\n');
+    $('#errors').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  await load();
+  edit(campaigns.find((c) => c.slug === slug));
+  $('#status').textContent = 'Сохранено ✓';
+});
+
+$('#new').addEventListener('click', () => edit(null));
+$('#search').addEventListener('input', renderList);
+$('#addBonus').addEventListener('click', () => { addBonus({ weight: 1 }); updatePreview(); });
+$('#preview').addEventListener('click', () => window.open(`/c/${current}`, '_blank', 'noopener'));
+$('#delete').addEventListener('click', async () => {
+  if (!confirm(`Удалить кампанию «${current}»? Лендинг перестанет открываться. Ссылки и статистика в Shlink останутся.`)) return;
+  await fetch(`/api/campaigns/${encodeURIComponent(current)}`, { method: 'DELETE' });
+  current = null;
+  delete form.dataset.open;
+  form.hidden = true;
+  $('#empty').hidden = false;
+  load();
+});
+
+// ---------- analytics ----------
+
+function showView(view) {
+  $$('.subtabs button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.view === view)));
+  $('#settingsView').hidden = view !== 'settings';
+  $('#statsView').hidden = view !== 'stats';
+  if (view === 'stats') loadStats();
+}
+$$('.subtabs button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+$$('.seg button').forEach((b) => b.addEventListener('click', () => {
+  statsDays = Number(b.dataset.days);
+  $$('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  loadStats();
+}));
+$('#refreshStats').addEventListener('click', () => loadStats());
+
+async function loadStats() {
+  if (!current) return;
+  const body = $('#statsBody');
+  body.replaceChildren(el('div', { className: 'muted-box', textContent: 'Загружаю статистику из Shlink…' }));
+  const slug = current;
+  const r = await fetch(`/api/campaigns/${encodeURIComponent(slug)}/stats?days=${statsDays}`);
+  if (slug !== current) return;
+  const s = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  if (!r.ok) return body.replaceChildren(el('div', { className: 'muted-box', textContent: (s.errors || []).join('; ') }));
+  $('#statsNote').textContent = `Боты отсеяны: ${fmt(s.totals.bots)}. Обновлено ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+  body.replaceChildren(
+    el('div', { className: 'kpis' },
+      kpi('Переходы из рассылки', fmt(s.totals.landing), 'открыли лендинг'),
+      kpi('Выбрали бонус', fmt(s.totals.bonus), 'перешли на проект'),
+      kpi('Конверсия', pct(s.totals.conversion), 'выбор / переходы'),
+      kpi('Лучший бонус', s.bonuses[0]?.count ? s.bonuses[0].name : '—', s.bonuses[0]?.count ? `${fmt(s.bonuses[0].count)} выборов` : 'пока нет выборов')),
+    el('section', { className: 'card' },
+      el('h3', { textContent: 'По дням' }),
+      el('div', { className: 'legend' },
+        el('span', {}, el('i', { style: 'background:var(--s1)' }), 'Переходы из рассылки'),
+        el('span', {}, el('i', { style: 'background:var(--s2)' }), 'Выбрали бонус')),
+      lineChart(s.daily)),
+    el('div', { className: 'cols' },
+      barCard('Страны', s.countries.map((c) => ({ ...c, name: c.code ? regionName.of(c.code) : c.name })), s.totals.landing),
+      barCard('Устройства (ОС)', s.os, s.totals.landing),
+      barCard('Выбор бонусов', s.bonuses, s.totals.bonus)),
+  );
+}
+
+function kpi(label, value, note) {
+  return el('div', { className: 'kpi' }, el('div', { className: 'label', textContent: label }),
+    el('div', { className: 'value', textContent: value }), el('div', { className: 'note', textContent: note }));
+}
+
+function barCard(title, rows, total) {
+  const top = rows.slice(0, 8);
+  const rest = rows.slice(8).reduce((sum, r) => sum + r.count, 0);
+  if (rest) top.push({ name: 'Остальные', count: rest });
+  const max = Math.max(1, ...top.map((r) => r.count));
+  const list = top.length && total
+    ? el('div', { className: 'bars' }, ...top.map((r) => {
+      const share = total ? r.count / total : 0;
+      const row = el('div', { className: 'bar-row', title: `${r.name}: ${fmt(r.count)} (${pct(share)})` },
+        el('span', { className: 'name', textContent: r.name }),
+        el('span', { className: 'val' }, el('b', { textContent: fmt(r.count) }), ` · ${pct(share)}`),
+        el('div', { className: 'bar-track' }, el('div', { className: 'bar-fill', style: `width:${(r.count / max) * 100}%` })));
+      return row;
+    }))
+    : el('div', { className: 'muted-box', textContent: 'Нет данных за период' });
+  return el('section', { className: 'card' }, el('h3', { textContent: title }), list);
+}
+
+// Two series, one axis (both are visit counts), crosshair tooltip on hover.
+function lineChart(daily) {
+  // drawn at the real pixel width so axis text stays 11px instead of being scaled down
+  const W = Math.max(420, $('#statsBody').clientWidth - 42); const H = 260; const L = 40; const R = 16; const T = 12; const B = 28;
+  const max = Math.max(4, ...daily.flatMap((d) => [d.landing, d.bonus]));
+  const step = Math.pow(10, Math.floor(Math.log10(max / 4)));
+  const tick = [1, 2, 5, 10].map((m) => m * step).find((t) => max / t <= 5);
+  const top = Math.ceil(max / tick) * tick;
+  const x = (i) => L + (daily.length === 1 ? 0 : (i / (daily.length - 1)) * (W - L - R));
+  const y = (v) => T + (1 - v / top) * (H - T - B);
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Переходы и выбор бонусов по дням' });
+
+  for (let v = 0; v <= top; v += tick) {
+    svg.append(svgEl('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v ? 'var(--grid)' : 'var(--axis)', 'stroke-width': 1 }));
+    const t = svgEl('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' });
+    t.textContent = fmt(v);
+    svg.append(t);
+  }
+  const every = Math.ceil(daily.length / 8);
+  daily.forEach((d, i) => {
+    const last = daily.length - 1;
+    // regular ticks plus the last day, skipping a tick that would collide with the last label
+    if ((i % every || last - i < every * 0.6) && i !== last) return;
+    const t = svgEl('text', { x: x(i), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === daily.length - 1 ? 'end' : 'middle' });
+    t.textContent = new Date(`${d.date}T00:00:00Z`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    svg.append(t);
+  });
+  for (const [key, color] of [['landing', 'var(--s1)'], ['bonus', 'var(--s2)']]) {
+    svg.append(svgEl('polyline', {
+      points: daily.map((d, i) => `${x(i)},${y(d[key])}`).join(' '),
+      fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+    }));
+  }
+
+  const cross = svgEl('line', { y1: T, y2: H - B, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' });
+  const dots = ['var(--s1)', 'var(--s2)'].map((c) => svgEl('circle', { r: 4.5, fill: c, stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' }));
+  const hit = svgEl('rect', { x: L, y: T, width: W - L - R, height: H - T - B, fill: 'transparent' });
+  svg.append(cross, ...dots, hit);
+
+  const wrap = el('div', { className: 'chart' }, svg);
+  const tip = el('div', { className: 'tip', hidden: true });
+  wrap.append(tip);
+  const hide = () => { tip.hidden = true; [cross, ...dots].forEach((n) => n.setAttribute('visibility', 'hidden')); };
+  hit.addEventListener('mouseleave', hide);
+  hit.addEventListener('mousemove', (ev) => {
+    const box = svg.getBoundingClientRect();
+    const sx = ((ev.clientX - box.left) / box.width) * W;
+    const i = Math.max(0, Math.min(daily.length - 1, Math.round(((sx - L) / (W - L - R)) * (daily.length - 1))));
+    const d = daily[i];
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i));
+    dots[0].setAttribute('cx', x(i)); dots[0].setAttribute('cy', y(d.landing));
+    dots[1].setAttribute('cx', x(i)); dots[1].setAttribute('cy', y(d.bonus));
+    [cross, ...dots].forEach((n) => n.setAttribute('visibility', 'visible'));
+    tip.hidden = false;
+    tip.style.left = `${(x(i) / W) * 100}%`;
+    tip.style.top = `${(Math.min(y(d.landing), y(d.bonus)) / H) * 100}%`;
+    tip.replaceChildren(
+      el('b', { textContent: new Date(`${d.date}T00:00:00Z`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' }) }),
+      el('div', {}, el('i', { style: 'background:var(--s1)' }), `Переходы: ${fmt(d.landing)}`),
+      el('div', {}, el('i', { style: 'background:var(--s2)' }), `Выбрали бонус: ${fmt(d.bonus)}`));
+  });
+  return wrap;
+}
+
+// ---------- projects ----------
 
 function projectRow(p = {}) {
-  const id = el('input', { value: p.id || '', placeholder: 'rox', readOnly: !!p.id });
-  const name = el('input', { value: p.name || '', placeholder: 'Rox' });
-  const template = el('input', { value: p.template || '', placeholder: 'https://…/promo?promo_code={code}' });
-  const save = el('button', { type: 'button', className: 'secondary', textContent: 'Сохранить' });
-  const del = el('button', { type: 'button', className: 'secondary danger', textContent: 'Удалить', hidden: !p.id });
+  const id = el('input', { value: p.id || '', placeholder: 'rox', readOnly: !!p.id, ariaLabel: 'id проекта' });
+  const name = el('input', { value: p.name || '', placeholder: 'Rox', ariaLabel: 'Название проекта' });
+  const template = el('input', { value: p.template || '', placeholder: 'https://…/promo?promo_code={code}', ariaLabel: 'Шаблон ссылки' });
+  const save = el('button', { type: 'button', className: 'btn sm', textContent: 'Сохранить' });
+  const del = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Удалить', hidden: !p.id });
   save.addEventListener('click', async () => {
     const pid = id.value.trim();
     const r = await fetch(`/api/projects/${encodeURIComponent(pid)}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.value, template: template.value }),
     });
     const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
-    if (r.status === 422) return projectStatus(body.errors.join('\n'), true);
+    if (!r.ok && r.status !== 207) return projectStatus((body.errors || [`Ошибка ${r.status}`]).join('\n'), true);
     const lines = [`Проект «${name.value}» сохранён.`];
     if (body.resynced?.length) lines.push(`Ссылки обновлены в кампаниях: ${body.resynced.join(', ')}`);
     if (body.failed?.length) lines.push(`Не удалось обновить: ${body.failed.join('\n')}`);
@@ -196,54 +442,25 @@ function renderProjects() {
 function projectStatus(text, isError = false) {
   const s = $('#projectStatus');
   s.textContent = text;
-  s.style.color = isError ? 'var(--err)' : '#2b8a3e';
+  s.style.color = isError ? 'var(--err)' : 'var(--ok)';
 }
 
 function showTab(name) {
   const isProjects = name === 'projects';
   $('#tabProjects').setAttribute('aria-current', String(isProjects));
   $('#tabCampaigns').setAttribute('aria-current', String(!isProjects));
+  $('#shell').classList.toggle('full', isProjects);
   $('#projectsView').hidden = !isProjects;
-  $('#new').hidden = isProjects;
-  $('#list').hidden = isProjects;
   form.hidden = isProjects || !form.dataset.open;
   $('#empty').hidden = isProjects || !!form.dataset.open;
 }
 
 $('#tabProjects').addEventListener('click', () => showTab('projects'));
 $('#tabCampaigns').addEventListener('click', () => showTab('campaigns'));
-$('#addProject').addEventListener('click', () => $('#projectRows').append(projectRow()));
-
-form.addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  const slug = form.elements.slug.value.trim();
-  $('#errors').textContent = '';
-  $('#status').textContent = 'Сохраняю…';
-  const r = await fetch(`/api/campaigns/${encodeURIComponent(slug)}`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(collect()),
-  });
-  const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
-  if (!r.ok) {
-    $('#status').textContent = '';
-    $('#errors').textContent = (body.errors || [`Ошибка ${r.status}`]).join('\n');
-    return;
-  }
-  await load();
-  edit(campaigns.find((c) => c.slug === slug));
-  $('#status').textContent = 'Сохранено';
-});
-
-$('#new').addEventListener('click', () => edit(null));
-$('#addBonus').addEventListener('click', () => addBonus({ weight: 1 }));
-$('#preview').addEventListener('click', () => window.open(`/c/${current}`, '_blank', 'noopener'));
-$('#delete').addEventListener('click', async () => {
-  if (!confirm(`Удалить кампанию «${current}»? Лендинг перестанет открываться. Ссылки и статистика в Shlink останутся.`)) return;
-  await fetch(`/api/campaigns/${encodeURIComponent(current)}`, { method: 'DELETE' });
-  current = null;
-  delete form.dataset.open;
-  form.hidden = true;
-  $('#empty').hidden = false;
-  load();
+$('#addProject').addEventListener('click', () => {
+  const row = projectRow();
+  $('#projectRows').prepend(row);
+  $('input', row).focus();
 });
 
 load();
