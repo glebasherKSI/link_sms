@@ -1,0 +1,166 @@
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { validateCampaign, bonusSlug, usedSlugs, upsertShortUrl, visitCount } = require('./lib');
+
+const {
+  PORT = 3000,
+  ADMIN_USER = 'admin',
+  ADMIN_PASS,
+  SHLINK_URL,
+  SHLINK_API_KEY,
+  LANDING_BASE = `http://localhost:${PORT}`,
+  DATA_DIR = path.join(__dirname, 'data'),
+} = process.env;
+
+if (!ADMIN_PASS || ADMIN_PASS.length < 10) {
+  console.error('Задайте ADMIN_PASS (не короче 10 символов)');
+  process.exit(1);
+}
+const shlink = SHLINK_URL && SHLINK_API_KEY ? { base: SHLINK_URL.replace(/\/$/, ''), apiKey: SHLINK_API_KEY } : null;
+if (!shlink) console.warn('SHLINK_URL/SHLINK_API_KEY не заданы: короткие ссылки не создаются, лендинг ведёт напрямую на проекты');
+
+// shortcut: one JSON file, fine for a small admin team; move to a DB if several servers write at once
+const FILE = path.join(DATA_DIR, 'campaigns.json');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const campaigns = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {};
+function persist() {
+  fs.writeFileSync(FILE + '.tmp', JSON.stringify(campaigns));
+  fs.renameSync(FILE + '.tmp', FILE);
+}
+
+const expected = crypto.createHash('sha256').update(`${ADMIN_USER}:${ADMIN_PASS}`).digest();
+function authed(req) {
+  const h = req.headers.authorization || '';
+  if (!h.startsWith('Basic ')) return false;
+  const got = crypto.createHash('sha256').update(Buffer.from(h.slice(6), 'base64').toString()).digest();
+  return crypto.timingSafeEqual(got, expected);
+}
+
+const PUB = path.join(__dirname, 'public');
+const STATIC = {
+  '/admin': ['admin.html', 'text/html; charset=utf-8', true],
+  '/static/admin.js': ['admin.js', 'text/javascript; charset=utf-8', true],
+  '/static/landing.js': ['landing.js', 'text/javascript; charset=utf-8', false],
+  '/static/vendor/spin-wheel-esm.js': ['vendor/spin-wheel-esm.js', 'text/javascript; charset=utf-8', false],
+  '/static/vendor/confetti.module.mjs': ['vendor/confetti.module.mjs', 'text/javascript; charset=utf-8', false],
+};
+const CSP = "default-src 'self'; img-src 'self' data: https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
+
+function send(res, status, body, type = 'application/json; charset=utf-8') {
+  res.writeHead(status, { 'Content-Type': type, 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+function readJson(req, limit = 12_000_000) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(Object.assign(new Error('Слишком большой запрос'), { status: 413 })); req.destroy(); }
+      else chunks.push(c);
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString())); }
+      catch { reject(Object.assign(new Error('Некорректный JSON'), { status: 400 })); }
+    });
+    req.on('error', reject);
+  });
+}
+
+async function withStats(c) {
+  const stat = (s) => (shlink ? visitCount(shlink, s) : null);
+  const [visits, ...bonusVisits] = await Promise.all([stat(c.slug), ...c.bonuses.map((b) => stat(bonusSlug(c.slug, b.code)))]);
+  return { ...c, visits, bonuses: c.bonuses.map((b, i) => ({ ...b, visits: bonusVisits[i] })) };
+}
+
+async function saveCampaign(slug, body) {
+  const { campaign, errors } = validateCampaign(body, slug);
+  const taken = new Set(Object.values(campaigns).filter((c) => c.slug !== slug).flatMap(usedSlugs));
+  const clash = usedSlugs(campaign).filter((s) => taken.has(s));
+  if (clash.length) errors.push(`Адреса уже заняты другой кампанией: ${clash.join(', ')}`);
+  if (errors.length) return [422, { errors }];
+
+  if (shlink) {
+    try {
+      campaign.shortUrl = await upsertShortUrl(shlink, slug, `${LANDING_BASE.replace(/\/$/, '')}/c/${slug}`, campaign.title);
+      for (const b of campaign.bonuses) {
+        b.shortUrl = await upsertShortUrl(shlink, bonusSlug(slug, b.code), b.url, `${campaign.title} — ${b.label}`);
+      }
+    } catch (e) {
+      return [502, { errors: [e.message] }];
+    }
+  }
+  campaign.updatedAt = new Date().toISOString();
+  campaigns[slug] = campaign;
+  persist();
+  return [200, campaign];
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const { pathname } = new URL(req.url, 'http://x');
+
+    if (pathname === '/healthz') return send(res, 200, { ok: true });
+    if (pathname === '/') { res.writeHead(302, { Location: '/admin' }); return res.end(); }
+
+    const stat = STATIC[pathname];
+    if (stat && req.method === 'GET') {
+      if (stat[2] && !authed(req)) return unauthorized(res);
+      return send(res, 200, fs.readFileSync(path.join(PUB, stat[0])), stat[1]);
+    }
+
+    let m = pathname.match(/^\/c\/([a-z0-9-]+)\/?$/);
+    if (m && req.method === 'GET') {
+      const c = campaigns[m[1]];
+      if (!c || !c.active) return send(res, 404, 'Акция не найдена или завершена', 'text/plain; charset=utf-8');
+      return send(res, 200, fs.readFileSync(path.join(PUB, 'landing.html')), 'text/html; charset=utf-8');
+    }
+
+    m = pathname.match(/^\/api\/public\/([a-z0-9-]+)$/);
+    if (m && req.method === 'GET') {
+      const c = campaigns[m[1]];
+      if (!c || !c.active) return send(res, 404, { error: 'not found' });
+      const { url, shortUrl, ...rest } = c;
+      return send(res, 200, {
+        ...rest,
+        // the bonus click goes through Shlink so it is counted; direct URL only when Shlink is off
+        bonuses: c.bonuses.map(({ url: u, shortUrl: s, ...b }) => ({ ...b, go: s || u })),
+      });
+    }
+
+    if (pathname.startsWith('/api/campaigns')) {
+      if (!authed(req)) return unauthorized(res);
+      if (pathname === '/api/campaigns' && req.method === 'GET') {
+        return send(res, 200, await Promise.all(Object.values(campaigns).map(withStats)));
+      }
+      m = pathname.match(/^\/api\/campaigns\/([^/]+)$/);
+      if (m && req.method === 'PUT') {
+        const [status, body] = await saveCampaign(decodeURIComponent(m[1]), await readJson(req));
+        return send(res, status, body);
+      }
+      // Shlink links are kept on delete so the visit history stays
+      if (m && req.method === 'DELETE') {
+        delete campaigns[decodeURIComponent(m[1])];
+        persist();
+        return send(res, 200, { ok: true });
+      }
+    }
+
+    send(res, 404, { error: 'not found' });
+  } catch (e) {
+    console.error(e);
+    send(res, e.status || 500, { errors: [e.status ? e.message : 'Внутренняя ошибка'] });
+  }
+});
+
+function unauthorized(res) {
+  res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="admin", charset="UTF-8"' });
+  res.end();
+}
+
+server.listen(PORT, () => console.log(`Админка: http://localhost:${PORT}/admin`));

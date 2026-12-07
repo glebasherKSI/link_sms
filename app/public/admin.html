@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бонусные кампании — админка</title>
+<style>
+  :root { --line: #d9dbe1; --muted: #687083; --accent: #3b5bdb; --err: #c92a2a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #1c1f26; background: #f4f5f8; display: grid; grid-template-columns: 280px 1fr; min-height: 100vh; }
+  aside { background: #fff; border-right: 1px solid var(--line); padding: 16px; }
+  aside h1 { font-size: 16px; margin: 0 0 12px; }
+  aside ul { list-style: none; padding: 0; margin: 12px 0 0; }
+  aside li button { width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 8px; cursor: pointer; font: inherit; }
+  aside li button:hover, aside li button[aria-current="true"] { background: #eef1fb; }
+  aside small { display: block; color: var(--muted); }
+  main { padding: 24px; max-width: 980px; }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; background: #fff; margin: 0 0 16px; padding: 16px; }
+  legend { font-weight: 600; padding: 0 4px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  label, .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  label.inline { flex-direction: row; align-items: center; gap: 8px; color: inherit; }
+  input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; color: #1c1f26; background: #fff; }
+  input[type=color] { padding: 2px; height: 36px; }
+  textarea { min-height: 80px; resize: vertical; }
+  .wide { grid-column: 1 / -1; }
+  button.primary, button.secondary { font: inherit; border-radius: 6px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--accent); }
+  button.primary { background: var(--accent); color: #fff; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button.danger { border-color: var(--err); color: var(--err); }
+  .img { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .img input[type=text] { flex: 1; min-width: 160px; }
+  .img input[type=file] { max-width: 220px; }
+  #images { grid-template-columns: 1fr; }
+  .img img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: #eee; }
+  .img img[src=""] { visibility: hidden; }
+  .bonus { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .bonus header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 600; }
+  .links { font-size: 13px; color: var(--muted); word-break: break-all; }
+  .links a { color: var(--accent); }
+  #errors { color: var(--err); white-space: pre-line; }
+  #status { color: #2b8a3e; }
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: sticky; bottom: 0; background: #f4f5f8; padding: 12px 0; }
+  .empty { color: var(--muted); margin-top: 40px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Кампании</h1>
+  <button class="primary" id="new" type="button">+ Новая кампания</button>
+  <ul id="list"></ul>
+</aside>
+<main>
+  <p class="empty" id="empty">Выберите кампанию слева или создайте новую.</p>
+  <form id="form" hidden>
+    <fieldset>
+      <legend>Ссылка</legend>
+      <div class="grid">
+        <label>Slug (адрес кампании)<input name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,39}" placeholder="spring-de"></label>
+        <label>Механика
+          <select name="mechanic">
+            <option value="choice">Выбор бонуса (карточки)</option>
+            <option value="boxes">Сундуки (случайный)</option>
+            <option value="wheel">Колесо (случайный)</option>
+          </select>
+        </label>
+        <label class="inline"><input type="checkbox" name="active" checked> Кампания активна</label>
+        <div class="links wide" id="campaignLinks"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Текст</legend>
+      <div class="grid">
+        <label class="wide">Заголовок<input name="title" required maxlength="100"></label>
+        <label class="wide">Подзаголовок<input name="subtitle" maxlength="300"></label>
+        <label>Кнопка запуска (колесо/сундук)<input name="spinText" maxlength="40" placeholder="Крутить"></label>
+        <label>Кнопка перехода<input name="buttonText" maxlength="40" placeholder="Забрать бонус"></label>
+        <label class="wide">Условия акции (показываются внизу)<textarea name="terms" maxlength="2000"></textarea></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Графика</legend>
+      <div class="grid">
+        <label>Акцентный цвет<input type="color" name="accent" value="#ffb800"></label>
+        <label>Цвет фона<input type="color" name="bg" value="#14101f"></label>
+        <label>Шрифт подписей на колесе
+          <select name="labelFont">
+            <option value="heavy">Жирный (Arial Black)</option>
+            <option value="condensed">Узкий (Impact)</option>
+            <option value="serif">С засечками (Georgia)</option>
+            <option value="system">Системный</option>
+          </select>
+        </label>
+        <div class="wide grid" id="images"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Бонусы</legend>
+      <p class="links">«Вес» задаёт шанс выпадения для колеса и сундуков: шанс = вес / сумма весов. Шансы показываются на лендинге. Для режима «Выбор» вес не используется.</p>
+      <div id="bonuses"></div>
+      <button class="secondary" type="button" id="addBonus">+ Добавить бонус</button>
+    </fieldset>
+
+    <div class="actions">
+      <button class="primary" type="submit">Сохранить</button>
+      <button class="secondary" type="button" id="preview">Открыть лендинг</button>
+      <button class="secondary danger" type="button" id="delete">Удалить</button>
+      <span id="status" role="status"></span>
+    </div>
+    <div id="errors" role="alert"></div>
+  </form>
+</main>
+
+<template id="bonusTpl">
+  <div class="bonus">
+    <header><span class="n"></span><button class="secondary danger" type="button" data-remove>Удалить</button></header>
+    <div class="grid">
+      <label>Код бонуса<input data-f="code" required pattern="[A-Za-z0-9_]{1,30}" placeholder="FS100"></label>
+      <label>Название на лендинге<input data-f="label" required maxlength="60" placeholder="100 фриспинов"></label>
+      <label>Вес<input data-f="weight" type="number" min="0" max="1000" step="1" value="1"></label>
+      <label>Цвет сектора колеса (пусто — авто)
+        <span class="img"><input data-picker type="color" value="#ffb800"><input data-f="color" pattern="#[0-9a-fA-F]{6}" placeholder="авто"></span>
+      </label>
+      <label class="wide">Ссылка на проект (с кодом бонуса и UTM)<input data-f="url" type="url" required placeholder="https://casino.example/?bonus=FS100&utm_source=sms"></label>
+      <div class="wide img-slot"></div>
+      <div class="links wide" data-links></div>
+    </div>
+  </div>
+</template>
+
+<script src="/static/admin.js"></script>
+</body>
+</html>

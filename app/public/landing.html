@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Бонус</title>
+<style>
+  :root { --accent: #ffb800; --bg: #14101f; --fg: #fff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { font: 16px/1.4 system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg) center / cover no-repeat fixed; }
+  main { max-width: 480px; margin: 0 auto; padding: 24px 16px 32px; text-align: center; display: flex; flex-direction: column; gap: 20px; }
+  .logo { max-height: 56px; max-width: 70%; margin: 0 auto; }
+  h1 { font-size: clamp(24px, 7vw, 34px); margin: 0; line-height: 1.15; text-wrap: balance; }
+  .sub { margin: 0; opacity: .85; text-wrap: pretty; }
+  .btn { display: inline-block; font-family: inherit; font-size: 19px; font-weight: 800; line-height: 1; letter-spacing: .02em; text-transform: uppercase; padding: 16px 28px; border: 0; border-radius: 999px; background: var(--accent); color: #111; text-decoration: none; cursor: pointer; min-width: 220px; transition: transform .1s; }
+  .btn:active { transform: scale(.96); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn:focus-visible, .card:focus-visible, .box:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+  .btn { box-shadow: 0 5px 0 color-mix(in srgb, var(--accent) 55%, #000), 0 12px 28px #0009; background-image: linear-gradient(#fff5, transparent 55%); }
+  .btn.pulse:not(:disabled) { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(1.05); } }
+
+  .wheel { --dark: color-mix(in srgb, var(--accent) 40%, #000); position: relative; width: min(90vw, 380px); aspect-ratio: 1; margin: 8px auto 0; }
+  .rim { position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 20deg, #fffb, var(--accent) 12%, var(--dark) 25%, var(--accent) 38%, #fffb 50%, var(--accent) 62%, var(--dark) 75%, var(--accent) 88%, #fffb);
+    box-shadow: inset 0 0 0 3px #0006, 0 0 34px color-mix(in srgb, var(--accent) 55%, transparent), 0 18px 50px #000b; }
+  .rim::after { content: ''; position: absolute; inset: 6.5%; border-radius: 50%; box-shadow: inset 0 0 0 4px #0009, 0 0 0 3px #fff5; }
+  .bulb { position: absolute; width: 4.4%; aspect-ratio: 1; border-radius: 50%; translate: -50% -50%;
+    background: radial-gradient(circle at 35% 35%, #fff, #fff1c4 40%, #ffa600); box-shadow: 0 0 8px 2px #ffd36acc;
+    animation: blink 1.2s steps(1) infinite; }
+  .bulb:nth-child(even) { animation-delay: .6s; }
+  @keyframes blink { 50% { opacity: .3; box-shadow: none; } }
+  .spinning .bulb { animation-duration: .24s; }
+  .disc, .shine { position: absolute; inset: 7.5%; border-radius: 50%; overflow: hidden; }
+  .shine { pointer-events: none; z-index: 1; background: radial-gradient(circle, transparent 52%, #0007 100%), linear-gradient(160deg, #ffffff38, transparent 45%); }
+  .frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 1; }
+  .pointer { position: absolute; top: -4%; left: 50%; width: 13%; translate: -50% 0; z-index: 3; transform-origin: 50% 25%; filter: drop-shadow(0 4px 4px #0009); }
+  .pointer img, .pointer svg { display: block; width: 100%; height: auto; }
+  .spinning .pointer { animation: tick .13s ease-in-out infinite alternate; }
+  @keyframes tick { to { rotate: -14deg; } }
+  .hub { position: absolute; inset: 40%; border-radius: 50%; z-index: 2; overflow: hidden;
+    background: radial-gradient(circle at 35% 30%, #fff, var(--accent) 45%, var(--dark)); box-shadow: 0 4px 12px #000a, inset 0 0 0 3px #fff7; }
+  .hub img { width: 100%; height: 100%; object-fit: cover; }
+  .won .rim { animation: glow 1s ease-in-out 3; }
+  @keyframes glow { 50% { box-shadow: inset 0 0 0 3px #0006, 0 0 80px var(--accent), 0 18px 50px #000b; } }
+
+  .boxes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .box, .card { font: inherit; color: inherit; background: #ffffff14; border: 2px solid #ffffff30; border-radius: 16px; padding: 12px 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 8px; transition: transform .2s, opacity .3s, border-color .2s; }
+  .box { aspect-ratio: 1; justify-content: center; font-size: 52px; }
+  .box img, .card img { width: 100%; max-height: 110px; object-fit: contain; }
+  .box:hover:not(:disabled), .card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .box:disabled { cursor: default; }
+  .box.dim { opacity: .35; }
+  .box.open { border-color: var(--accent); font-size: 15px; font-weight: 700; animation: pop .5s; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+  .card { font-weight: 700; }
+  @keyframes pop { 0% { transform: scale(.7) rotate(-6deg); } 60% { transform: scale(1.08); } 100% { transform: none; } }
+
+  .result { background: #ffffff14; border: 2px solid var(--accent); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 12px; align-items: center; animation: pop .5s; }
+  .result img { max-width: 160px; max-height: 120px; object-fit: contain; }
+  .result strong { font-size: 24px; }
+  .odds, .terms { font-size: 12px; opacity: .7; text-align: left; white-space: pre-line; margin: 0; }
+  .msg { margin-top: 30vh; opacity: .8; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bulb, .spinning .pointer, .won .rim, .btn.pulse:not(:disabled) { animation: none; }
+    .box.open, .result { animation: none; }
+  }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"></main>
+<script type="module" src="/static/landing.js"></script>
+</body>
+</html>

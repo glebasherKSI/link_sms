@@ -1,0 +1,60 @@
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SHORT_DOMAIN: ${SHORT_DOMAIN}
+      LANDING_DOMAIN: ${LANDING_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+  shlink:
+    image: shlinkio/shlink:stable
+    restart: unless-stopped
+    environment:
+      DEFAULT_DOMAIN: ${SHORT_DOMAIN}
+      IS_HTTPS_ENABLED: "true"
+      GEOLITE_LICENSE_KEY: ${GEOLITE_LICENSE_KEY}
+      INITIAL_API_KEY: ${SHLINK_API_KEY}
+      DB_DRIVER: postgres
+      DB_HOST: db
+      DB_NAME: shlink
+      DB_USER: shlink
+      DB_PASSWORD: ${DB_PASSWORD}
+    depends_on: [db]
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shlink
+      POSTGRES_USER: shlink
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [db_data:/var/lib/postgresql/data]
+
+  app:
+    build: ./app
+    restart: unless-stopped
+    environment:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASS: ${ADMIN_PASS}
+      SHLINK_URL: http://shlink:8080
+      SHLINK_API_KEY: ${SHLINK_API_KEY}
+      LANDING_BASE: https://${LANDING_DOMAIN}
+      DATA_DIR: /data
+    volumes: [app_data:/data]
+    depends_on: [shlink]
+
+  # Ready-made Shlink UI with visit charts by country/device/time. Open only through an SSH tunnel:
+  # ssh -L 8081:localhost:8081 server  →  http://localhost:8081
+  shlink-web:
+    image: shlinkio/shlink-web-client:stable
+    restart: unless-stopped
+    ports: ["127.0.0.1:8081:8080"]
+
+volumes:
+  caddy_data:
+  db_data:
+  app_data:

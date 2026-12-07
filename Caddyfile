@@ -1,0 +1,7 @@
+{$SHORT_DOMAIN} {
+	reverse_proxy shlink:8080
+}
+
+{$LANDING_DOMAIN} {
+	reverse_proxy app:3000
+}
