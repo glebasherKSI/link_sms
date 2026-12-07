@@ -1,5 +1,6 @@
 .env
 app/data/
+geo/
 # local launch config holds a dev admin password
 .claude/launch.json
 node_modules/

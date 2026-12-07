@@ -1,0 +1,6 @@
+# Countries without a MaxMind key: Shlink reads the DB-IP Lite file from scripts/update-geo.sh.
+# Enable in .env: COMPOSE_FILE=docker-compose.yml:docker-compose.dbip.yml
+services:
+  shlink:
+    volumes:
+      - ./geo/GeoLite2-City.mmdb:/etc/shlink/data/GeoLite2-City.mmdb:ro

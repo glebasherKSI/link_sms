@@ -26,6 +26,9 @@ ssh -L 8088:127.0.0.1:8088 -L 8087:127.0.0.1:8087 root@<сервер>
 ```
 Откройте http://localhost:8088, добавьте сервер с URL `http://localhost:8087` и ключом `SHLINK_API_KEY` из `.env`.
 
+Страны посетителей: ключ MaxMind в `GEOLITE_LICENSE_KEY` или, без регистрации, база
+[IP Geolocation by DB-IP](https://db-ip.com) (CC BY 4.0) — см. `scripts/update-geo.sh` и `.env.example`.
+
 ## Локально, без Shlink
 
 ```
