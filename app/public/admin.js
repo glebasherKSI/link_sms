@@ -152,7 +152,7 @@ function edit(c) {
     bonuses: [{ weight: 1 }, { weight: 1 }, { weight: 1 }],
   };
   fillProjectSelect();
-  for (const f of ['slug', 'mechanic', 'project', 'utmSource', 'utmMedium', 'utmCampaign', 'title', 'subtitle', 'spinText', 'buttonText', 'terms', 'accent', 'bg', 'labelFont']) {
+  for (const f of ['slug', 'mechanic', 'project', 'utmSource', 'utmMedium', 'utmCampaign', 'title', 'subtitle', 'spinText', 'buttonText', 'terms', 'accent', 'bg', 'labelFont', 'theme']) {
     if (v[f] != null) form.elements[f].value = v[f];
   }
   form.elements.active.checked = v.active !== false;
@@ -198,6 +198,7 @@ function collect() {
     accent: e.accent.value,
     bg: e.bg.value,
     labelFont: e.labelFont.value,
+    theme: e.theme.value,
     bonuses: $$('#bonuses .bonus').map((n) => ({
       code: $('[data-f="code"]', n).value,
       label: $('[data-f="label"]', n).value,

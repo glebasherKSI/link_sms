@@ -7,7 +7,8 @@ const COLOR = /^#[0-9a-fA-F]{6}$/;
 const IMG_DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const MECHANICS = ['wheel', 'boxes', 'choice'];
 const FONTS = ['heavy', 'condensed', 'serif', 'system'];
-const RESERVED = ['admin', 'api', 'static', 'healthz', 'rest'];
+const THEMES = ['classic', 'winter'];
+const RESERVED =['admin', 'api', 'static', 'healthz', 'rest'];
 const MAX_IMG = 1_500_000; // base64 length, ~1.1 MB file
 
 function httpUrl(v) {
@@ -144,6 +145,7 @@ function validateCampaign(input, slug, projects = {}) {
     wheelPointer: image(o, 'wheelPointer', 'Указатель колеса'),
     wheelCenter: image(o, 'wheelCenter', 'Центр колеса'),
     labelFont: FONTS.includes(o.labelFont) ? o.labelFont : 'heavy',
+    theme: THEMES.includes(o.theme) ? o.theme : 'classic',
     bonuses,
   };
   return { campaign, errors };
