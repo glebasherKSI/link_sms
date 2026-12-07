@@ -40,6 +40,7 @@ test('rejects unsafe or broken input', () => {
     assert.ok(errors.some((e) => e.includes(expected)), `expected «${expected}» in ${JSON.stringify(errors)}`);
   }
   assert.ok(validateCampaign(ok(), 'Bad Slug').errors.length);
+  assert.ok(validateCampaign(ok(), 'admin').errors.some((e) => e.includes('зарезервирован')));
 });
 
 test('choice mechanic allows zero weights', () => {

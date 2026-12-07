@@ -7,6 +7,7 @@ const COLOR = /^#[0-9a-fA-F]{6}$/;
 const IMG_DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const MECHANICS = ['wheel', 'boxes', 'choice'];
 const FONTS = ['heavy', 'condensed', 'serif', 'system'];
+const RESERVED = ['admin', 'api', 'static', 'healthz', 'rest'];
 const MAX_IMG = 1_500_000; // base64 length, ~1.1 MB file
 
 function httpUrl(v) {
@@ -53,6 +54,8 @@ function validateCampaign(input, slug) {
   };
 
   if (!SLUG.test(slug || '')) errors.push('slug: 2–40 символов, латиница в нижнем регистре, цифры, дефис');
+  // these paths go to the app, not to Shlink (see Caddyfile)
+  if (RESERVED.includes(slug)) errors.push(`slug «${slug}» зарезервирован, выберите другой`);
   const mechanic = MECHANICS.includes(o.mechanic) ? o.mechanic : (errors.push('Механика: wheel, boxes или choice'), 'wheel');
 
   const rawBonuses = Array.isArray(o.bonuses) ? o.bonuses : [];

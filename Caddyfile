@@ -1,7 +1,14 @@
-{$SHORT_DOMAIN} {
-	reverse_proxy shlink:8080
-}
-
-{$LANDING_DOMAIN} {
-	reverse_proxy app:3000
+# One address for everything: short links go to Shlink, app paths to the admin/landing app.
+{$SITE} {
+	@app path /admin /admin/* /c/* /api/* /static/* /healthz
+	handle @app {
+		reverse_proxy app:3000
+	}
+	# Shlink API stays private: the app reaches it inside Docker, Shlink UI through an SSH tunnel
+	handle /rest/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy shlink:8080
+	}
 }
