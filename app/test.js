@@ -60,8 +60,8 @@ test('project template must have {code} and be http(s)', () => {
 test('campaign with project builds bonus links; own link overrides', () => {
   const projects = { rox: { template: 'https://rox.example/promo?promo-code={code}' } };
   const c = {
-    mechanic: 'choice', title: 'T', project: 'rox', utmSource: 'tm', utmMedium: 'sms', utmCampaign: 'freespins',
-    bonuses: [{ code: 'GIFT11', label: 'A', weight: 1 }, { code: 'X2', label: 'B', weight: 1, url: 'https://other.example/' }],
+    title: 'T', project: 'rox', utmSource: 'tm', utmMedium: 'sms', utmCampaign: 'freespins',
+    bonuses: [{ code: 'GIFT11', label: 'A' }, { code: 'X2', label: 'B', url: 'https://other.example/' }],
   };
   const { campaign, errors } = validateCampaign(c, 'rox-ru', projects);
   assert.deepStrictEqual(errors, []);
@@ -73,11 +73,10 @@ test('campaign with project builds bonus links; own link overrides', () => {
 });
 
 const ok = () => ({
-  mechanic: 'wheel',
   title: 'Весенние бонусы',
   bonuses: [
-    { code: 'FS100', label: '100 FS', url: 'https://casino.example/?bonus=FS100', weight: 3 },
-    { code: 'DEP_50', label: '+50%', url: 'https://casino.example/?bonus=DEP50', weight: 1 },
+    { code: 'FS100', label: '100 FS', note: 'в слотах недели', url: 'https://casino.example/?bonus=FS100' },
+    { code: 'DEP_50', label: '+50%', url: 'https://casino.example/?bonus=DEP50' },
   ],
 });
 
@@ -85,7 +84,15 @@ test('valid campaign passes with defaults', () => {
   const { campaign, errors } = validateCampaign(ok(), 'spring-de');
   assert.deepStrictEqual(errors, []);
   assert.strictEqual(campaign.buttonText, 'Забрать бонус');
-  assert.strictEqual(campaign.accent, '#ffb800');
+  assert.strictEqual(campaign.openText, 'Открыть');
+  assert.strictEqual(campaign.bonuses[0].note, 'в слотах недели');
+});
+
+test('old wheel campaigns still validate: unknown fields are dropped', () => {
+  const c = { ...ok(), mechanic: 'wheel', theme: 'winter', labelFont: 'heavy', bonuses: ok().bonuses.map((b) => ({ ...b, weight: 3 })) };
+  const { campaign, errors } = validateCampaign(c, 'spring-de');
+  assert.deepStrictEqual(errors, []);
+  assert.ok(!('mechanic' in campaign) && !('theme' in campaign) && !('weight' in campaign.bonuses[0]));
 });
 
 test('bonus slug is lowercase with dashes', () => {
@@ -97,8 +104,9 @@ test('rejects unsafe or broken input', () => {
     [(c) => { c.bonuses[0].url = 'javascript:alert(1)'; }, 'http://'],
     [(c) => { c.background = 'data:image/svg+xml;base64,PHN2Zz4='; }, 'Фон'],
     [(c) => { c.bonuses[1].code = 'fs100'; }, 'уникальны'],
-    [(c) => { c.bonuses.forEach((b) => { b.weight = 0; }); }, 'вес'],
-    [(c) => { c.bonuses.pop(); }, 'от 2 до 12'],
+    [(c) => { c.bonuses = []; }, 'от 1 до 6'],
+    [(c) => { c.bonuses = Array.from({ length: 7 }, (_, i) => ({ code: `C${i}`, label: 'x', url: 'https://x.example/' })); }, 'от 1 до 6'],
+    [(c) => { c.bonuses[0].color = 'red'; }, 'цвет лутбокса'],
     [(c) => { c.accent = 'red;}'; }, 'accent'],
   ];
   for (const [mutate, expected] of cases) {
@@ -109,11 +117,4 @@ test('rejects unsafe or broken input', () => {
   }
   assert.ok(validateCampaign(ok(), 'Bad Slug').errors.length);
   assert.ok(validateCampaign(ok(), 'admin').errors.some((e) => e.includes('зарезервирован')));
-});
-
-test('choice mechanic allows zero weights', () => {
-  const c = ok();
-  c.mechanic = 'choice';
-  c.bonuses.forEach((b) => { b.weight = 0; });
-  assert.deepStrictEqual(validateCampaign(c, 'spring-de').errors, []);
 });

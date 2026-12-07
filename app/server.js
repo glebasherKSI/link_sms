@@ -52,7 +52,6 @@ const STATIC = {
   '/admin': ['admin.html', 'text/html; charset=utf-8', true],
   '/static/admin.js': ['admin.js', 'text/javascript; charset=utf-8', true],
   '/static/landing.js': ['landing.js', 'text/javascript; charset=utf-8', false],
-  '/static/vendor/spin-wheel-esm.js': ['vendor/spin-wheel-esm.js', 'text/javascript; charset=utf-8', false],
   '/static/vendor/confetti.module.mjs': ['vendor/confetti.module.mjs', 'text/javascript; charset=utf-8', false],
 };
 const CSP = "default-src 'self'; img-src 'self' data: https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";

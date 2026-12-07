@@ -5,10 +5,7 @@ const CODE = /^[A-Za-z0-9_]{1,30}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 // svg excluded on purpose: it can carry scripts
 const IMG_DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
-const MECHANICS = ['wheel', 'boxes', 'choice'];
-const FONTS = ['heavy', 'condensed', 'serif', 'system'];
-const THEMES = ['classic', 'winter'];
-const RESERVED =['admin', 'api', 'static', 'healthz', 'rest'];
+const RESERVED = ['admin', 'api', 'static', 'healthz', 'rest'];
 const MAX_IMG = 1_500_000; // base64 length, ~1.1 MB file
 
 function httpUrl(v) {
@@ -80,7 +77,6 @@ function validateCampaign(input, slug, projects = {}) {
   if (!SLUG.test(slug || '')) errors.push('slug: 2–40 символов, латиница в нижнем регистре, цифры, дефис');
   // these paths go to the app, not to Shlink (see Caddyfile)
   if (RESERVED.includes(slug)) errors.push(`slug «${slug}» зарезервирован, выберите другой`);
-  const mechanic = MECHANICS.includes(o.mechanic) ? o.mechanic : (errors.push('Механика: wheel, boxes или choice'), 'wheel');
 
   const project = typeof o.project === 'string' ? o.project : '';
   const template = project ? projects[project]?.template : null;
@@ -92,8 +88,8 @@ function validateCampaign(input, slug, projects = {}) {
   };
 
   const rawBonuses = Array.isArray(o.bonuses) ? o.bonuses : [];
-  if (rawBonuses.length < 2 || rawBonuses.length > 12) errors.push('Бонусов должно быть от 2 до 12');
-  const bonuses = rawBonuses.slice(0, 12).map((raw, i) => {
+  if (rawBonuses.length < 1 || rawBonuses.length > 6) errors.push('Лутбоксов должно быть от 1 до 6');
+  const bonuses = rawBonuses.slice(0, 6).map((raw, i) => {
     const b = raw && typeof raw === 'object' ? raw : {};
     const n = `Бонус ${i + 1}`;
     const code = typeof b.code === 'string' ? b.code.trim() : '';
@@ -103,49 +99,37 @@ function validateCampaign(input, slug, projects = {}) {
     if (url === null) errors.push(`${n}: своя ссылка должна начинаться с http:// или https://`);
     const target = url || (template && CODE.test(code) ? buildUrl(template, code, utm) : '');
     if (!target && url !== null && !(project && !template)) errors.push(`${n}: выберите проект кампании или укажите свою ссылку`);
-    const weight = Number(b.weight);
-    if (!Number.isFinite(weight) || weight < 0 || weight > 1000) errors.push(`${n}: вес 0–1000`);
-    if (b.color && !COLOR.test(b.color)) errors.push(`${n}: цвет сектора в формате #rrggbb`);
+    if (b.color && !COLOR.test(b.color)) errors.push(`${n}: цвет лутбокса в формате #rrggbb`);
     return {
       code,
       color: b.color || '',
-      label: text(b, 'label', 60, `${n}: название`, { required: true }),
+      label: text(b, 'label', 40, `${n}: название`, { required: true }),
+      note: text(b, 'note', 80, `${n}: описание`),
       url: url || '',
       target,
-      weight: Number.isFinite(weight) ? weight : 0,
       image: image(b, 'image', `${n}: картинка`),
     };
   });
 
   const slugs = bonuses.map((b) => bonusSlug(slug || '', b.code));
-  if (new Set(slugs).size !== slugs.length) errors.push('Коды бонусов должны быть уникальны (без учёта регистра)');
-  if (mechanic !== 'choice' && bonuses.length && !bonuses.some((b) => b.weight > 0)) {
-    errors.push('Для колеса и сундуков хотя бы у одного бонуса вес должен быть больше 0');
-  }
+  if (new Set(slugs).size !== slugs.length) errors.push('Промокоды должны быть уникальны (без учёта регистра)');
 
   const campaign = {
     slug,
     active: o.active !== false,
-    mechanic,
     project,
     utmSource: utm.utm_source,
     utmMedium: utm.utm_medium,
     utmCampaign: utm.utm_campaign,
     title: text(o, 'title', 100, 'Заголовок', { required: true }),
     subtitle: text(o, 'subtitle', 300, 'Подзаголовок'),
-    spinText: text(o, 'spinText', 40, 'Текст кнопки запуска', { def: 'Крутить' }),
+    openText: text(o, 'openText', 30, 'Текст кнопки на лутбоксе', { def: 'Открыть' }),
     buttonText: text(o, 'buttonText', 40, 'Текст кнопки перехода', { def: 'Забрать бонус' }),
     terms: text(o, 'terms', 2000, 'Условия'),
-    accent: color('accent', '#ffb800'),
-    bg: color('bg', '#14101f'),
+    accent: color('accent', '#8b5cf6'),
+    bg: color('bg', '#0d0b1a'),
     background: image(o, 'background', 'Фон'),
     logo: image(o, 'logo', 'Логотип'),
-    boxImage: image(o, 'boxImage', 'Картинка закрытого сундука'),
-    wheelFrame: image(o, 'wheelFrame', 'Рамка колеса'),
-    wheelPointer: image(o, 'wheelPointer', 'Указатель колеса'),
-    wheelCenter: image(o, 'wheelCenter', 'Центр колеса'),
-    labelFont: FONTS.includes(o.labelFont) ? o.labelFont : 'heavy',
-    theme: THEMES.includes(o.theme) ? o.theme : 'classic',
     bonuses,
   };
   return { campaign, errors };

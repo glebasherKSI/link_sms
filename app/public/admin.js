@@ -18,12 +18,8 @@ const pct = (x) => (x == null ? '—' : `${(x * 100).toFixed(1).replace(/\.0$/, 
 
 const form = $('#form');
 const IMAGES = [
-  ['logo', 'Логотип'],
-  ['background', 'Фон страницы'],
-  ['wheelCenter', 'Колесо: центр (логотип)'],
-  ['wheelPointer', 'Колесо: указатель (PNG, остриём вниз)'],
-  ['wheelFrame', 'Колесо: рамка/обод (PNG, прозрачная середина)'],
-  ['boxImage', 'Закрытый сундук'],
+  ['logo', 'Логотип проекта'],
+  ['background', 'Фон страницы (по умолчанию — градиент из цветов выше)'],
 ];
 let campaigns = [];
 let projects = [];
@@ -74,13 +70,14 @@ function copyButton(text) {
 
 function addBonus(b = {}) {
   const node = $('#bonusTpl').content.firstElementChild.cloneNode(true);
-  for (const f of ['code', 'label', 'url', 'weight', 'color']) if (b[f] != null) $(`[data-f="${f}"]`, node).value = b[f];
+  for (const f of ['code', 'label', 'note', 'url', 'color']) if (b[f] != null) $(`[data-f="${f}"]`, node).value = b[f];
   const color = $('[data-f="color"]', node);
   const picker = $('[data-picker]', node);
-  if (b.color) picker.value = b.color;
+  // same default order as the landing (landing.js PALETTE), so "auto" shows the colour it will get
+  picker.value = b.color || ['#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899', '#22c55e', '#3b82f6'][$$('#bonuses .bonus').length % 6];
   picker.addEventListener('input', () => { color.value = picker.value; });
   if (b.url) $('details', node).open = true;
-  imageField($('.img-slot', node), 'image', 'Картинка бонуса (карточка / открытый сундук)', b.image || '');
+  imageField($('.img-slot', node), 'image', 'Иконка приза (пусто — подберётся по названию: фриспины, %, кэшбэк, подарок)', b.image || '');
   if (b.visits != null) {
     const v = $('[data-visits]', node);
     v.hidden = false;
@@ -96,7 +93,7 @@ function addBonus(b = {}) {
 }
 
 function renumber() {
-  $$('#bonuses .bonus .n').forEach((n, i) => { n.textContent = `Бонус ${i + 1}`; });
+  $$('#bonuses .bonus .n').forEach((n, i) => { n.textContent = `Лутбокс ${i + 1}`; });
 }
 
 // Live link under each bonus: own link if set, otherwise built by the server from the project template.
@@ -147,12 +144,12 @@ function edit(c) {
   $('#errors').textContent = '';
   $('#status').textContent = '';
   const v = c || {
-    active: true, mechanic: 'choice', accent: '#ffb800', bg: '#14101f',
+    active: true, accent: '#8b5cf6', bg: '#0d0b1a',
     project: '', utmSource: 'tm', utmMedium: 'sms', utmCampaign: 'freespins',
-    bonuses: [{ weight: 1 }, { weight: 1 }, { weight: 1 }],
+    bonuses: [{}, {}, {}],
   };
   fillProjectSelect();
-  for (const f of ['slug', 'mechanic', 'project', 'utmSource', 'utmMedium', 'utmCampaign', 'title', 'subtitle', 'spinText', 'buttonText', 'terms', 'accent', 'bg', 'labelFont', 'theme']) {
+  for (const f of ['slug', 'project', 'utmSource', 'utmMedium', 'utmCampaign', 'title', 'subtitle', 'openText', 'buttonText', 'terms', 'accent', 'bg']) {
     if (v[f] != null) form.elements[f].value = v[f];
   }
   form.elements.active.checked = v.active !== false;
@@ -185,25 +182,22 @@ function collect() {
   const e = form.elements;
   const data = {
     active: e.active.checked,
-    mechanic: e.mechanic.value,
     project: e.project.value,
     utmSource: e.utmSource.value,
     utmMedium: e.utmMedium.value,
     utmCampaign: e.utmCampaign.value,
     title: e.title.value,
     subtitle: e.subtitle.value,
-    spinText: e.spinText.value,
+    openText: e.openText.value,
     buttonText: e.buttonText.value,
     terms: e.terms.value,
     accent: e.accent.value,
     bg: e.bg.value,
-    labelFont: e.labelFont.value,
-    theme: e.theme.value,
     bonuses: $$('#bonuses .bonus').map((n) => ({
       code: $('[data-f="code"]', n).value,
       label: $('[data-f="label"]', n).value,
+      note: $('[data-f="note"]', n).value,
       url: $('[data-f="url"]', n).value,
-      weight: Number($('[data-f="weight"]', n).value),
       color: $('[data-f="color"]', n).value.trim(),
       image: imageValue(n, 'image'),
     })),
@@ -259,7 +253,7 @@ form.addEventListener('submit', async (ev) => {
 
 $('#new').addEventListener('click', () => edit(null));
 $('#search').addEventListener('input', renderList);
-$('#addBonus').addEventListener('click', () => { addBonus({ weight: 1 }); updatePreview(); });
+$('#addBonus').addEventListener('click', () => { addBonus(); updatePreview(); });
 $('#preview').addEventListener('click', () => window.open(`/c/${current}`, '_blank', 'noopener'));
 $('#delete').addEventListener('click', async () => {
   if (!confirm(`Удалить кампанию «${current}»? Лендинг перестанет открываться. Ссылки и статистика в Shlink останутся.`)) return;
