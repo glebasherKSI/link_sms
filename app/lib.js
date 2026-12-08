@@ -154,6 +154,146 @@ function validateCampaign(input, slug, projects = {}) {
   return { campaign, errors };
 }
 
+// ---------- segments: player bases stored by column, rules over any column ----------
+
+// Minimal RFC 4180 reader (";" by default, quotes, newlines inside quotes); onRow(fields) per record.
+function parseCsv(text, onRow, sep = ';') {
+  let field = '';
+  let row = [];
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else quoted = false; } else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === sep) { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      onRow(row); row = [];
+    } else field += ch;
+  }
+  if (field || row.length) { row.push(field); onRow(row); }
+}
+
+// Columns that segmentation never needs: dropped on upload so the server keeps less personal data.
+const DROP_COLUMNS = new Set(['e-mail', 'email', 'псевдоним', 'имя', 'фамилия', 'год рождения', 'устройства']);
+const isEmpty = (v) => v === '' || v === '-';
+const toNumber = (v) => (isEmpty(v) ? NaN : Number(String(v).replace(/\s/g, '').replace(',', '.')));
+const toDate = (v) => (/^\d{4}-\d{2}-\d{2}/.test(v) ? Date.parse(`${v.slice(0, 10)}T${(v.slice(11, 19) || '00:00:00').padEnd(8, ':00')}Z`) : NaN);
+
+// CSV text -> { columns: [{ name, type, dict, codes }], rows }: every distinct value is stored once per column.
+function encodeDataset(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.slice(0, text.indexOf('\n'));
+  const sep = (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ';' : ',';
+  let cols = null;
+  let keep = null;
+  let rows = 0;
+  parseCsv(text, (r) => {
+    if (!cols) {
+      keep = r.map((h, i) => [h.trim(), i]).filter(([h]) => h && !DROP_COLUMNS.has(h.toLowerCase()));
+      cols = keep.map(([name]) => ({ name, dict: [], index: new Map(), codes: [] }));
+      return;
+    }
+    if (r.length < 2) return;
+    rows++;
+    keep.forEach(([, i], k) => {
+      const c = cols[k];
+      const v = (r[i] ?? '').trim();
+      let code = c.index.get(v);
+      if (code === undefined) { code = c.dict.length; c.dict.push(v); c.index.set(v, code); }
+      c.codes.push(code);
+    });
+  }, sep);
+  if (!cols) throw new Error('Пустой файл');
+  for (const c of cols) {
+    const filled = c.dict.filter((v) => !isEmpty(v));
+    c.type = filled.length && filled.every((v) => /^\d{4}-\d{2}-\d{2}/.test(v)) ? 'date'
+      : filled.length && filled.filter((v) => Number.isFinite(toNumber(v))).length >= filled.length * 0.98 ? 'number' : 'text';
+    delete c.index;
+    c.codes = Uint32Array.from(c.codes);
+  }
+  return { columns: cols, rows };
+}
+
+// Column summary for the admin: fill rate, distinct count, value counts for short lists, min/max for numbers and dates.
+function describeColumns(ds) {
+  return ds.columns.map((c, i) => {
+    const counts = new Array(c.dict.length).fill(0);
+    for (const code of c.codes) counts[code]++;
+    const filled = c.dict.reduce((s, v, k) => s + (isEmpty(v) ? 0 : counts[k]), 0);
+    const out = { i, name: c.name, type: c.type, filled, distinct: c.dict.filter((v) => !isEmpty(v)).length };
+    if (out.distinct <= 60 && c.type === 'text') {
+      out.values = c.dict.map((v, k) => [v, counts[k]]).filter(([v]) => !isEmpty(v)).sort((a, b) => b[1] - a[1]);
+    }
+    if (c.type !== 'text') {
+      // a loop, not Math.min(...xs): a column can have 100k+ distinct values
+      for (const v of c.dict) {
+        const x = c.type === 'date' ? toDate(v) : toNumber(v);
+        if (!Number.isFinite(x)) continue;
+        if (!(x >= out.min)) out.min = x;
+        if (!(x <= out.max)) out.max = x;
+      }
+    }
+    return out;
+  });
+}
+
+const DAY = 86_400_000;
+const OPS = {
+  text: ['eq', 'neq', 'in', 'nin', 'contains', 'empty', 'notempty'],
+  number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'between', 'empty', 'notempty'],
+  date: ['before', 'after', 'lastdays', 'olderdays', 'empty', 'notempty'],
+};
+
+// One rule -> 0/1 per dictionary value of its column; rows then test their code, so 100k rows cost one array lookup each.
+function ruleMask(col, rule, now) {
+  const { op } = rule;
+  if (!OPS[col.type].includes(op)) throw new Error(`Условие «${op}» не подходит для колонки «${col.name}»`);
+  const val = rule.value;
+  const list = Array.isArray(val) ? val.map(String) : String(val ?? '').split(/\s*[,;\n]\s*/).filter(Boolean);
+  const lower = String(val ?? '').toLowerCase();
+  const n = (x) => toNumber(String(x ?? ''));
+  const test = {
+    empty: (v) => isEmpty(v),
+    notempty: (v) => !isEmpty(v),
+    eq: (v) => (col.type === 'number' ? toNumber(v) === n(val) : v === String(val ?? '')),
+    neq: (v) => (col.type === 'number' ? toNumber(v) !== n(val) : v !== String(val ?? '')),
+    in: (v) => list.includes(v),
+    nin: (v) => !list.includes(v),
+    contains: (v) => v.toLowerCase().includes(lower),
+    gt: (v) => toNumber(v) > n(val),
+    gte: (v) => toNumber(v) >= n(val),
+    lt: (v) => toNumber(v) < n(val),
+    lte: (v) => toNumber(v) <= n(val),
+    between: (v) => { const x = toNumber(v); return x >= n(val?.[0]) && x <= n(val?.[1]); },
+    before: (v) => toDate(v) < toDate(String(val)),
+    after: (v) => toDate(v) >= toDate(String(val)),
+    lastdays: (v) => toDate(v) >= now - n(val) * DAY,
+    olderdays: (v) => toDate(v) < now - n(val) * DAY,
+  }[op];
+  return Uint8Array.from(col.dict, (v) => (test(v) ? 1 : 0));
+}
+
+// Rows matching every rule (AND), as an array of row numbers.
+function matchRows(ds, rules, now = Date.now()) {
+  const byName = new Map(ds.columns.map((c) => [c.name, c]));
+  const checks = (rules || []).map((r) => {
+    const col = byName.get(r.column);
+    if (!col) throw new Error(`Колонки «${r.column}» нет в этой базе`);
+    return [ruleMask(col, r, now), col.codes];
+  });
+  const out = [];
+  for (let row = 0; row < ds.rows; row++) if (checks.every(([mask, codes]) => mask[codes[row]])) out.push(row);
+  return out;
+}
+
+const cell = (ds, name, row) => {
+  const col = ds.columns.find((c) => c.name === name);
+  return col ? col.dict[col.codes[row]] : '';
+};
+
 // ---------- mailings (VivaSend) ----------
 
 // Country by the number's dialling code (the CSV profile country is less reliable) and the landing
@@ -348,4 +488,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

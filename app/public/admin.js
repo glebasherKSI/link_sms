@@ -520,12 +520,11 @@ function projectStatus(text, isError = false) {
 
 function showTab(name) {
   const full = name !== 'campaigns';
-  $('#tabProjects').setAttribute('aria-current', String(name === 'projects'));
-  $('#tabCampaigns').setAttribute('aria-current', String(name === 'campaigns'));
-  $('#tabMailings').setAttribute('aria-current', String(name === 'mailings'));
+  for (const t of ['Projects', 'Campaigns', 'Mailings', 'Segments']) $(`#tab${t}`).setAttribute('aria-current', String(name === t.toLowerCase()));
   $('#shell').classList.toggle('full', full);
   $('#projectsView').hidden = name !== 'projects';
   $('#mailingsView').hidden = name !== 'mailings';
+  $('#segmentsView').hidden = name !== 'segments';
   form.hidden = full || !form.dataset.open;
   $('#empty').hidden = full || !!form.dataset.open;
   if (name === 'mailings') renderWave();
@@ -533,7 +532,222 @@ function showTab(name) {
 
 $('#tabProjects').addEventListener('click', () => showTab('projects'));
 $('#tabCampaigns').addEventListener('click', () => showTab('campaigns'));
-$('#tabMailings').addEventListener('click', () => { showTab('mailings'); loadMailings(); });
+$('#tabMailings').addEventListener('click', () => { showTab('mailings'); loadMailings(); loadSegments(); });
+$('#tabSegments').addEventListener('click', () => { showTab('segments'); loadSegments(); });
+
+// ---------- segments ----------
+
+let datasetsList = [];
+let segmentsList = [];
+let editingSegment = null; // id of the segment in the editor
+const OP_LABELS = {
+  eq: 'равно', neq: 'не равно', in: 'одно из', nin: 'ни одно из', contains: 'содержит', empty: 'пусто', notempty: 'не пусто',
+  gt: 'больше', gte: 'не меньше', lt: 'меньше', lte: 'не больше', between: 'между',
+  before: 'раньше даты', after: 'начиная с даты', lastdays: 'за последние N дней', olderdays: 'больше N дней назад',
+};
+const OPS_BY_TYPE = {
+  text: ['eq', 'neq', 'in', 'nin', 'contains', 'empty', 'notempty'],
+  number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'between', 'empty', 'notempty'],
+  date: ['lastdays', 'olderdays', 'before', 'after', 'empty', 'notempty'],
+};
+const TYPE_MARK = { text: 'Aa', number: '123', date: 'дата' };
+const dsById = (id) => datasetsList.find((d) => d.id === id);
+const fmtDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+async function loadSegments() {
+  const [d, s] = await Promise.all([fetch('/api/datasets').then((r) => r.json()), fetch('/api/segments').then((r) => r.json())]);
+  datasetsList = Array.isArray(d) ? d : [];
+  segmentsList = Array.isArray(s) ? s : [];
+  renderDatasets();
+  renderSegments();
+  // the mailing wave can take a segment instead of a file
+  const pick = $('#waveSegment');
+  const keep = pick.value;
+  pick.replaceChildren(el('option', { value: '', textContent: '— не выбран (файл с компьютера) —' }),
+    ...segmentsList.map((x) => el('option', { value: x.id, textContent: `${x.name} · ${x.count == null ? '?' : fmt(x.count)} игроков` })));
+  pick.value = segmentsList.some((x) => x.id === keep) ? keep : '';
+}
+
+function datasetOptions(select, selected) {
+  select.replaceChildren(...datasetsList.map((d) => el('option', { value: d.id, textContent: `${d.name} · ${fmt(d.rows)}` })));
+  if (selected && dsById(selected)) select.value = selected;
+}
+
+function renderDatasets() {
+  $('#datasetRows').replaceChildren(...datasetsList.map((d) => {
+    const del = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Удалить' });
+    del.addEventListener('click', async () => {
+      if (!confirm(`Удалить базу «${d.name}» с сервера?`)) return;
+      const r = await fetch(`/api/datasets/${d.id}`, { method: 'DELETE' });
+      if (!r.ok) alert(((await r.json().catch(() => ({}))).errors || [`Ошибка ${r.status}`]).join('; '));
+      loadSegments();
+    });
+    return el('tr', {}, el('td', { textContent: d.name }), el('td', { textContent: fmt(d.rows) }), el('td', { textContent: String(d.columns.length) }),
+      el('td', { textContent: new Date(d.uploadedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) }), el('td', {}, del));
+  }));
+  if (!datasetsList.length) $('#datasetRows').append(el('tr', {}, el('td', { colSpan: 5, className: 'hint', textContent: 'Баз пока нет — загрузите выгрузку' })));
+  datasetOptions($('#splitDataset'), $('#splitDataset').value);
+  splitColumns();
+  if (!$('#segEditor').hidden) datasetOptions($('#segDataset'), $('#segDataset').value);
+}
+
+function splitColumns() {
+  const d = dsById($('#splitDataset').value);
+  $('#splitColumn').replaceChildren(...(d?.columns || []).filter((c) => c.values)
+    .map((c) => el('option', { value: c.name, textContent: `${c.name} (${c.values.length})` })));
+}
+$('#splitDataset').addEventListener('change', splitColumns);
+
+$('#splitRun').addEventListener('click', async () => {
+  const body = { datasetId: $('#splitDataset').value, column: $('#splitColumn').value, prefix: $('#splitPrefix').value };
+  if (!body.datasetId || !body.column) return;
+  if (!confirm(`Создать по сегменту на каждое значение колонки «${body.column}»?`)) return;
+  const r = await fetch('/api/segments/split', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await r.json().catch(() => ({}));
+  $('#splitStatus').textContent = r.ok ? ` Создано сегментов: ${out.created.length}` : ` ${(out.errors || []).join('; ')}`;
+  loadSegments();
+});
+
+$('#dsUpload').addEventListener('click', () => {
+  const f = $('#dsFile').files[0];
+  if (!f) { $('#dsStatus').textContent = 'Выберите файл'; return; }
+  const status = $('#dsStatus');
+  const xhr = new XMLHttpRequest(); // XHR for upload progress: the file is ~100 MB
+  xhr.open('POST', `/api/datasets?name=${encodeURIComponent($('#dsName').value || f.name)}`);
+  xhr.setRequestHeader('Content-Type', 'text/csv');
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable) status.textContent = `Загрузка ${Math.round((e.loaded / e.total) * 100)}%…`; };
+  xhr.upload.onload = () => { status.textContent = 'Файл загружен, разбираю на сервере (до минуты)…'; };
+  xhr.onload = () => {
+    const out = (() => { try { return JSON.parse(xhr.responseText); } catch { return {}; } })();
+    status.textContent = xhr.status === 200 ? `Готово: ${fmt(out.rows)} игроков, ${out.columns.length} колонок` : `Ошибка: ${(out.errors || [xhr.status]).join('; ')}`;
+    $('#dsFile').value = '';
+    loadSegments();
+  };
+  xhr.onerror = () => { status.textContent = 'Сеть оборвалась, попробуйте ещё раз'; };
+  xhr.send(f);
+});
+
+const ruleText = (r) => `${r.column} ${OP_LABELS[r.op] || r.op}${['empty', 'notempty'].includes(r.op) ? '' : ` ${Array.isArray(r.value) ? r.value.join(r.op === 'between' ? '…' : ', ') : r.value}`}`;
+
+function renderSegments() {
+  $('#segmentRows').replaceChildren(...segmentsList.map((s) => {
+    const edit = el('button', { type: 'button', className: 'btn sm', textContent: 'Изменить' });
+    edit.addEventListener('click', () => openSegment(s));
+    const del = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Удалить' });
+    del.addEventListener('click', async () => {
+      if (!confirm(`Удалить сегмент «${s.name}»?`)) return;
+      await fetch(`/api/segments/${s.id}`, { method: 'DELETE' });
+      loadSegments();
+    });
+    return el('tr', {}, el('td', { textContent: s.name }), el('td', { textContent: dsById(s.datasetId)?.name || 'база удалена' }),
+      el('td', { textContent: s.count == null ? '—' : fmt(s.count) }),
+      el('td', { className: 'hint', textContent: s.rules.length ? s.rules.map(ruleText).join(' · ') : 'все игроки базы' }),
+      el('td', {}, edit, ' ', del));
+  }));
+  if (!segmentsList.length) $('#segmentRows').append(el('tr', {}, el('td', { colSpan: 5, className: 'hint', textContent: 'Сегментов пока нет' })));
+}
+
+// One condition row: column, operator for its type, value control for operator + column values.
+function ruleRow(rule = {}) {
+  const d = dsById($('#segDataset').value);
+  const cols = d?.columns || [];
+  const colSel = el('select', {}, ...cols.map((c) => el('option', { value: c.name, textContent: `${c.name} · ${TYPE_MARK[c.type]}` })));
+  if (rule.column) colSel.value = rule.column;
+  const opSel = el('select');
+  const valBox = el('div');
+  const hint = el('div', { className: 'hint' });
+  const remove = el('button', { type: 'button', className: 'btn ghost sm', textContent: '✕', title: 'Убрать условие' });
+  const row = el('div', { className: 'rule' }, colSel, opSel, valBox, remove, hint);
+  const col = () => cols.find((c) => c.name === colSel.value);
+
+  const fillOps = (keep) => {
+    const ops = OPS_BY_TYPE[col()?.type || 'text'];
+    opSel.replaceChildren(...ops.map((o) => el('option', { value: o, textContent: OP_LABELS[o] })));
+    opSel.value = ops.includes(keep) ? keep : ops[0];
+  };
+  const fillValue = (value) => {
+    const c = col();
+    const op = opSel.value;
+    let ctl = null;
+    if (['empty', 'notempty'].includes(op)) ctl = null;
+    else if (c?.values && ['eq', 'neq'].includes(op)) {
+      ctl = el('select', {}, ...c.values.map(([v, n]) => el('option', { value: v, textContent: `${v} (${fmt(n)})` })));
+      if (value != null) ctl.value = value;
+    } else if (c?.values && ['in', 'nin'].includes(op)) {
+      const chosen = new Set(Array.isArray(value) ? value : []);
+      ctl = el('select', { multiple: true }, ...c.values.map(([v, n]) => el('option', { value: v, textContent: `${v} (${fmt(n)})`, selected: chosen.has(v) })));
+    } else if (op === 'between') {
+      const [a, b] = Array.isArray(value) ? value : ['', ''];
+      ctl = el('span', { className: 'pair' }, el('input', { type: 'number', step: 'any', value: a, placeholder: 'от' }), el('input', { type: 'number', step: 'any', value: b, placeholder: 'до' }));
+    } else if (['lastdays', 'olderdays'].includes(op)) ctl = el('input', { type: 'number', min: '0', step: '1', value: value ?? '30', placeholder: 'дней' });
+    else if (['before', 'after'].includes(op)) ctl = el('input', { type: 'date', value: value ?? '' });
+    else ctl = el('input', { type: c?.type === 'number' ? 'number' : 'text', step: 'any', value: Array.isArray(value) ? value.join(', ') : value ?? '', placeholder: ['in', 'nin'].includes(op) ? 'через запятую' : '' });
+    valBox.replaceChildren(...(ctl ? [ctl] : []));
+    hint.textContent = c ? `заполнено ${fmt(c.filled)} · разных значений ${fmt(c.distinct)}${c.min != null ? ` · от ${c.type === 'date' ? fmtDay(c.min) : fmt(c.min)} до ${c.type === 'date' ? fmtDay(c.max) : fmt(c.max)}` : ''}` : '';
+  };
+  row.read = () => {
+    const op = opSel.value;
+    const ctl = valBox.firstElementChild;
+    let value = null;
+    if (ctl?.tagName === 'SELECT' && ctl.multiple) value = [...ctl.selectedOptions].map((o) => o.value);
+    else if (ctl?.classList.contains('pair')) value = [...ctl.querySelectorAll('input')].map((i) => i.value);
+    else if (ctl) value = ctl.value;
+    return { column: colSel.value, op, value };
+  };
+  colSel.addEventListener('change', () => { fillOps(); fillValue(); previewSegment(); });
+  opSel.addEventListener('change', () => { fillValue(); previewSegment(); });
+  valBox.addEventListener('input', previewSegment);
+  valBox.addEventListener('change', previewSegment);
+  remove.addEventListener('click', () => { row.remove(); previewSegment(); });
+  fillOps(rule.op);
+  fillValue(rule.value);
+  return row;
+}
+
+function openSegment(s) {
+  editingSegment = s?.id || null;
+  $('#segEditor').hidden = false;
+  $('#segEditorTitle').textContent = s ? `Сегмент «${s.name}»` : 'Новый сегмент';
+  $('#segName').value = s?.name || '';
+  datasetOptions($('#segDataset'), s?.datasetId || datasetsList[0]?.id);
+  $('#segRules').replaceChildren(...(s?.rules || []).map(ruleRow));
+  $('#segStatus').textContent = '';
+  $('#segEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  previewSegment();
+}
+
+let previewTimerSeg;
+function previewSegment() {
+  clearTimeout(previewTimerSeg);
+  previewTimerSeg = setTimeout(async () => {
+    const box = $('#segResult');
+    if (!$('#segDataset').value) { box.replaceChildren(el('span', { className: 'hint', textContent: 'Сначала загрузите базу ниже' })); return; }
+    const rules = $$('#segRules .rule').map((r) => r.read());
+    const res = await fetch('/api/segments/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datasetId: $('#segDataset').value, rules }) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) { box.replaceChildren(el('span', { className: 'warn', textContent: (out.errors || []).join('; ') })); return; }
+    const list = (title, pairs) => el('div', {}, el('b', { textContent: title }), el('ul', {}, ...pairs.slice(0, 12).map(([k, n]) => el('li', { textContent: `${k}: ${fmt(n)}` }))));
+    box.replaceChildren(el('div', {}, el('div', { className: 'big', textContent: fmt(out.count) }), el('span', { className: 'hint', textContent: 'игроков подходит' })),
+      list('По проектам', out.byProject), list('По странам (код номера)', out.byCountry));
+  }, 250);
+}
+
+$('#segNew').addEventListener('click', () => {
+  if (!datasetsList.length) { alert('Сначала загрузите базу игроков в блоке «Базы игроков» ниже'); return; }
+  openSegment(null);
+});
+$('#segAddRule').addEventListener('click', () => { $('#segRules').append(ruleRow()); previewSegment(); });
+$('#segDataset').addEventListener('change', () => { $('#segRules').replaceChildren(); previewSegment(); });
+$('#segCancel').addEventListener('click', () => { $('#segEditor').hidden = true; });
+$('#segSave').addEventListener('click', async () => {
+  const id = editingSegment || crypto.randomUUID();
+  const body = { name: $('#segName').value, datasetId: $('#segDataset').value, rules: $$('#segRules .rule').map((r) => r.read()) };
+  const r = await fetch(`/api/segments/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) { $('#segStatus').textContent = (out.errors || [`Ошибка ${r.status}`]).join('; '); $('#segStatus').className = 'warn'; return; }
+  $('#segEditor').hidden = true;
+  loadSegments();
+});
 
 // ---------- mailings ----------
 
@@ -630,8 +844,9 @@ for (const lang of LANG_ORDER) {
 
 function waveBody(dryRun) {
   const when = $('#waveTime').value ? new Date($('#waveTime').value) : null;
+  const segmentId = $('#waveSegment').value;
   return {
-    rows: baseRows, campaigns: wavePicks, wave: $('#waveName').value, dryRun,
+    rows: segmentId ? [] : baseRows, segmentId: segmentId || undefined, campaigns: wavePicks, wave: $('#waveName').value, dryRun,
     scheduledAt: when ? when.toISOString() : null,
     texts: Object.fromEntries(LANG_ORDER.map((l) => [l, $(`[name="sms_${l}"]`).value])),
     senders: Object.fromEntries(LANG_ORDER.map((l) => [l, $(`[name="sender_${l}"]`).value])),

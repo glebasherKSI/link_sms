@@ -126,6 +126,14 @@
   #errors { color: var(--err); white-space: pre-line; background: var(--err-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
   #errors:empty { display: none; }
 
+  .rules { display: grid; gap: 8px; margin: 14px 0 10px; }
+  .rule { display: grid; grid-template-columns: minmax(200px, 2fr) 170px minmax(160px, 2fr) auto; gap: 8px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fcfcfd; }
+  .rule select[multiple] { height: 110px; padding: 4px; }
+  .rule .pair { display: flex; gap: 6px; }
+  .rule .hint { grid-column: 1 / -1; }
+  .seg-result { display: grid; grid-template-columns: auto 1fr 1fr; gap: 16px; align-items: start; padding: 14px; border-radius: 10px; background: var(--primary-soft); margin-top: 12px; }
+  .seg-result .big { font-size: 30px; font-weight: 800; line-height: 1; }
+  .seg-result ul { margin: 4px 0 0; padding-left: 16px; font-size: 13px; color: var(--muted); columns: 2; }
   .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
   label.pick { display: grid; grid-template-columns: 18px 1fr; gap: 2px 8px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; color: var(--ink); }
   label.pick input { width: 16px; height: 16px; }
@@ -202,6 +210,7 @@
   <nav class="tabs" aria-label="Разделы">
     <button type="button" id="tabCampaigns" aria-current="true">Кампании</button>
     <button type="button" id="tabProjects">Проекты</button>
+    <button type="button" id="tabSegments">Сегменты</button>
     <button type="button" id="tabMailings">Рассылки</button>
   </nav>
 </header>
@@ -234,6 +243,65 @@
         </div>
       </section>
 
+      <section id="segmentsView" hidden>
+        <div class="editor-head">
+          <div><h1>Сегменты</h1>
+            <div class="sub">Загрузите выгрузку игроков и разбейте её на сегменты по любым колонкам. Сегмент можно выбрать в «Рассылках» вместо файла.</div>
+          </div>
+          <div class="head-actions"><button class="btn primary" type="button" id="segNew">+ Сегмент</button></div>
+        </div>
+
+        <section class="card" id="segEditor" hidden>
+          <h2 id="segEditorTitle">Новый сегмент</h2>
+          <div class="grid">
+            <label>Название<input id="segName" maxlength="80" placeholder="Rox · без депозита 30 дней"></label>
+            <label>База<select id="segDataset"></select></label>
+          </div>
+          <div id="segRules" class="rules"></div>
+          <button class="btn sm" type="button" id="segAddRule">+ Условие</button>
+          <div class="seg-result" id="segResult"></div>
+          <div class="versions" style="margin-top:12px">
+            <button class="btn primary" type="button" id="segSave">Сохранить сегмент</button>
+            <button class="btn ghost" type="button" id="segCancel">Отмена</button>
+            <span id="segStatus" class="hint"></span>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Сегменты</h2>
+          <table class="projects">
+            <thead><tr><th>Название</th><th>База</th><th>Игроков</th><th>Условия</th><th></th></tr></thead>
+            <tbody id="segmentRows"></tbody>
+          </table>
+          <details style="margin-top:12px">
+            <summary class="hint" style="cursor:pointer">Разбить базу по колонке — один сегмент на каждое значение</summary>
+            <div class="grid" style="margin-top:10px">
+              <label>База<select id="splitDataset"></select></label>
+              <label>Колонка<select id="splitColumn"></select></label>
+              <label>Приставка к названию<input id="splitPrefix" placeholder="необязательно"></label>
+            </div>
+            <button class="btn sm" type="button" id="splitRun" style="margin-top:10px">Разбить</button>
+            <span id="splitStatus" class="hint"></span>
+          </details>
+        </section>
+
+        <section class="card">
+          <h2>Базы игроков <small>CSV-выгрузка с разделителем «;». При загрузке отбрасываются e-mail, псевдоним, имя, фамилия, дата рождения и устройства</small></h2>
+          <div class="grid">
+            <label>Название базы<input id="dsName" maxlength="80" placeholder="Выгрузка 08.12"></label>
+            <label>Файл<input type="file" id="dsFile" accept=".csv,text/csv"></label>
+          </div>
+          <div class="versions" style="margin-top:10px">
+            <button class="btn" type="button" id="dsUpload">Загрузить</button>
+            <span id="dsStatus" class="hint"></span>
+          </div>
+          <table class="projects" style="margin-top:12px">
+            <thead><tr><th>База</th><th>Игроков</th><th>Колонок</th><th>Загружена</th><th></th></tr></thead>
+            <tbody id="datasetRows"></tbody>
+          </table>
+        </section>
+      </section>
+
       <section id="mailingsView" hidden>
         <div class="editor-head">
           <div><h1>Рассылки</h1>
@@ -242,8 +310,11 @@
         </div>
 
         <section class="card">
-          <h2>1. База игроков <small>CSV-выгрузка: нужны колонки «Проект» и «Телефон»; «Отключен» и «Аттрибуты» — для исключений</small></h2>
-          <input type="file" id="baseFile" accept=".csv,text/csv">
+          <h2>1. База игроков <small>сегмент из раздела «Сегменты» или CSV-файл: нужны колонки «Проект» и «Телефон»; «Отключен» и «Аттрибуты» — для исключений</small></h2>
+          <div class="grid">
+            <label>Сегмент<select id="waveSegment"></select></label>
+            <label>или файл с компьютера<input type="file" id="baseFile" accept=".csv,text/csv"></label>
+          </div>
           <p class="hint" id="baseStatus" style="margin-top:8px">Файл разбирается в браузере и на сервере не сохраняется.</p>
         </section>
 

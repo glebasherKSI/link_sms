@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {
-  buildBases, smsParts, verifyVivaSignature, laterStatus,
+  encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 
@@ -42,6 +42,41 @@ const draws = load('draws.json');
 const mailings = load('mailings.json');
 const stoplist = new Set(load('stoplist.json').phones || []);
 const webhookSeen = load('webhook-events.json').ids || [];
+// player bases (column summaries here, the data itself in datasets/<id>.json.gz) and segments over them
+const datasets = load('datasets.json');
+const segments = load('segments.json');
+fs.mkdirSync(path.join(DATA_DIR, 'datasets'), { recursive: true });
+const zlib = require('node:zlib');
+const dsFile = (id) => path.join(DATA_DIR, 'datasets', `${id}.json.gz`);
+const dsCache = new Map(); // id -> decoded dataset; at most 2 kept, ~150 MB each for a 120k-row export
+function loadDataset(id) {
+  if (dsCache.has(id)) return dsCache.get(id);
+  if (!datasets[id] || !fs.existsSync(dsFile(id))) throw Object.assign(new Error('База не найдена'), { status: 404 });
+  const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync(dsFile(id))).toString());
+  const ds = { rows: raw.rows, columns: raw.columns.map((c) => ({ ...c, codes: Uint32Array.from(c.codes) })) };
+  dsCache.set(id, ds);
+  if (dsCache.size > 2) dsCache.delete(dsCache.keys().next().value);
+  return ds;
+}
+// the columns a mailing needs, read once per call instead of per row
+function mailingRows(ds, rowIdx) {
+  const col = (name) => ds.columns.find((c) => c.name.toLowerCase() === name);
+  const cols = ['проект', 'телефон', 'отключен', 'аттрибуты'].map(col);
+  return rowIdx.map((r) => cols.map((c) => (c ? c.dict[c.codes[r]] : '')));
+}
+// project and country breakdown of matching rows, for the segment editor
+function segmentSummary(ds, rowIdx) {
+  const [project, phone] = ['проект', 'телефон'].map((n) => ds.columns.find((c) => c.name.toLowerCase() === n));
+  const byProject = {};
+  const byCountry = {};
+  for (const r of rowIdx) {
+    if (project) { const p = project.dict[project.codes[r]] || '—'; byProject[p] = (byProject[p] || 0) + 1; }
+    if (phone) { const k = phoneCountry(phone.dict[phone.codes[r]])?.country || 'без номера'; byCountry[k] = (byCountry[k] || 0) + 1; }
+  }
+  const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]);
+  return { count: rowIdx.length, byProject: top(byProject), byCountry: top(byCountry) };
+}
+const segmentRowsCount = (s) => { try { return matchRows(loadDataset(s.datasetId), s.rules).length; } catch { return null; } };
 function persist(name = 'campaigns.json', data = campaigns) {
   const f = path.join(DATA_DIR, name);
   fs.writeFileSync(f + '.tmp', JSON.stringify(data));
@@ -113,8 +148,18 @@ function planWave(body) {
   const leads = (Array.isArray(body.campaigns) ? body.campaigns : []).map((slug) => campaigns[slug]).filter(Boolean);
   if (!leads.length) errors.push('Выберите хотя бы одну кампанию');
   for (const c of leads) if (!c.project) errors.push(`У кампании «${c.title}» не выбран проект: базу не с чем сопоставить`);
-  const rows = Array.isArray(body.rows) ? body.rows : [];
-  if (!rows.length) errors.push('Загрузите CSV с базой игроков');
+  let rows = Array.isArray(body.rows) ? body.rows : [];
+  if (body.segmentId) {
+    const seg = segments[body.segmentId];
+    if (!seg) errors.push('Сегмент не найден');
+    else {
+      try {
+        const ds = loadDataset(seg.datasetId);
+        rows = mailingRows(ds, matchRows(ds, seg.rules));
+      } catch (e) { errors.push(`Сегмент «${seg.name}»: ${e.message}`); }
+    }
+  }
+  if (!rows.length && !errors.length) errors.push(body.segmentId ? 'В сегменте нет игроков' : 'Загрузите CSV с базой игроков или выберите сегмент');
   const { bases, report } = buildBases(rows, leads, versionsOf, stoplist);
   const texts = body.texts || {};
   const senders = body.senders || {};
@@ -367,6 +412,84 @@ const server = http.createServer(async (req, res) => {
         persist('webhook-events.json', { ids: webhookSeen });
       }
       return send(res, 200, { ok: true });
+    }
+
+    if (pathname.startsWith('/api/datasets') || pathname.startsWith('/api/segments')) {
+      if (!authed(req)) return unauthorized(res);
+      if (pathname === '/api/datasets' && req.method === 'GET') {
+        return send(res, 200, Object.values(datasets).sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt)));
+      }
+      // the CSV comes as the raw request body; personal columns are dropped while it is encoded
+      if (pathname === '/api/datasets' && req.method === 'POST') {
+        const name = String(new URL(req.url, 'http://x').searchParams.get('name') || '').trim().slice(0, 80) || 'База';
+        let ds;
+        try { ds = encodeDataset(await readRaw(req, 400_000_000)); } catch (e) { return send(res, e.status || 422, { errors: [e.message] }); }
+        if (!ds.rows) return send(res, 422, { errors: ['В файле нет строк с данными'] });
+        const id = crypto.randomUUID();
+        fs.writeFileSync(dsFile(id), zlib.gzipSync(JSON.stringify({
+          rows: ds.rows, columns: ds.columns.map((c) => ({ name: c.name, type: c.type, dict: c.dict, codes: Array.from(c.codes) })),
+        })));
+        datasets[id] = { id, name, uploadedAt: new Date().toISOString(), rows: ds.rows, columns: describeColumns(ds) };
+        persist('datasets.json', datasets);
+        dsCache.set(id, ds);
+        return send(res, 200, datasets[id]);
+      }
+      const md = pathname.match(/^\/api\/datasets\/([\w-]+)$/);
+      if (md && req.method === 'DELETE') {
+        if (!datasets[md[1]]) return send(res, 404, { errors: ['База не найдена'] });
+        const used = Object.values(segments).filter((s) => s.datasetId === md[1]).map((s) => s.name);
+        if (used.length) return send(res, 409, { errors: [`База используется в сегментах: ${used.join(', ')}`] });
+        delete datasets[md[1]];
+        dsCache.delete(md[1]);
+        fs.rmSync(dsFile(md[1]), { force: true });
+        persist('datasets.json', datasets);
+        return send(res, 200, { ok: true });
+      }
+
+      if (pathname === '/api/segments' && req.method === 'GET') {
+        return send(res, 200, Object.values(segments).map((s) => ({ ...s, count: segmentRowsCount(s) }))
+          .sort((a, b) => a.name.localeCompare(b.name)));
+      }
+      if (pathname === '/api/segments/preview' && req.method === 'POST') {
+        const b = await readJson(req, 1_000_000);
+        try {
+          const ds = loadDataset(b.datasetId);
+          return send(res, 200, segmentSummary(ds, matchRows(ds, b.rules)));
+        } catch (e) { return send(res, e.status || 422, { errors: [e.message] }); }
+      }
+      // one segment per value of a column (e.g. per project), up to 60 values
+      if (pathname === '/api/segments/split' && req.method === 'POST') {
+        const b = await readJson(req, 100_000);
+        const meta = datasets[b.datasetId];
+        const col = meta?.columns.find((c) => c.name === b.column);
+        if (!col?.values) return send(res, 422, { errors: ['Разбить можно по текстовой колонке, где не больше 60 разных значений'] });
+        const base = Array.isArray(b.rules) ? b.rules : [];
+        const created = col.values.map(([value]) => {
+          const id = crypto.randomUUID();
+          segments[id] = { id, name: `${b.prefix ? `${String(b.prefix).slice(0, 40)} · ` : ''}${value}`, datasetId: b.datasetId,
+            rules: [...base, { column: col.name, op: 'eq', value }], createdAt: new Date().toISOString() };
+          return segments[id].name;
+        });
+        persist('segments.json', segments);
+        return send(res, 200, { created });
+      }
+      const ms = pathname.match(/^\/api\/segments\/([\w-]+)$/);
+      if (ms && req.method === 'PUT') {
+        const b = await readJson(req, 1_000_000);
+        const name = String(b.name || '').trim().slice(0, 80);
+        if (!name) return send(res, 422, { errors: ['Введите название сегмента'] });
+        if (!datasets[b.datasetId]) return send(res, 422, { errors: ['Выберите базу'] });
+        const rules = Array.isArray(b.rules) ? b.rules.map((r) => ({ column: String(r.column), op: String(r.op), value: r.value })) : [];
+        try { matchRows(loadDataset(b.datasetId), rules); } catch (e) { return send(res, 422, { errors: [e.message] }); }
+        segments[ms[1]] = { id: ms[1], name, datasetId: b.datasetId, rules, createdAt: segments[ms[1]]?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
+        persist('segments.json', segments);
+        return send(res, 200, { ...segments[ms[1]], count: segmentRowsCount(segments[ms[1]]) });
+      }
+      if (ms && req.method === 'DELETE') {
+        delete segments[ms[1]];
+        persist('segments.json', segments);
+        return send(res, 200, { ok: true });
+      }
     }
 
     if (pathname.startsWith('/api/mailings') || pathname === '/api/stoplist') {

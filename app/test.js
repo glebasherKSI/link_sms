@@ -5,7 +5,42 @@ const assert = require('node:assert');
 const {
   validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
   phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
+  encodeDataset, describeColumns, matchRows, cell,
 } = require('./lib');
+
+const SAMPLE = '﻿"Проект";"E-mail";"Телефон";"Имя";"Сумма депозитов";"Регистрация";"Сегмент";"Отключен"\n'
+  + '"Rox";"a@x.io";"79000000001";"Ann";"1500,5";"2026-11-30 10:00";"VIP СЕГМЕНТ";"Нет"\n'
+  + '"Rox";"b@x.io";"79000000002";"Bob";"0";"2025-01-15 08:30";"";"Да"\n'
+  + '"Jet";"c@x.io";"4915100000003";"Cid";"250";"2026-12-05 23:59";"Segment C";"Нет"\n'
+  + '"Jet";"d@x.io";"48500000004";"Dan";"-";"-";"VIP СЕГМЕНТ";"Нет"\n';
+
+test('segments: dataset encoding drops personal columns and guesses types', () => {
+  const ds = encodeDataset(SAMPLE);
+  assert.strictEqual(ds.rows, 4);
+  assert.deepStrictEqual(ds.columns.map((c) => c.name), ['Проект', 'Телефон', 'Сумма депозитов', 'Регистрация', 'Сегмент', 'Отключен']);
+  const t = Object.fromEntries(describeColumns(ds).map((c) => [c.name, c]));
+  assert.deepStrictEqual([t['Проект'].type, t['Сумма депозитов'].type, t['Регистрация'].type, t['Телефон'].type], ['text', 'number', 'date', 'number']);
+  assert.deepStrictEqual(t['Проект'].values, [['Rox', 2], ['Jet', 2]]);
+  assert.deepStrictEqual([t['Сумма депозитов'].min, t['Сумма депозитов'].max, t['Сумма депозитов'].filled], [0, 1500.5, 3]);
+  assert.strictEqual(cell(ds, 'Телефон', 2), '4915100000003');
+});
+
+test('segments: rules (AND) over text, number and date columns', () => {
+  const ds = encodeDataset(SAMPLE);
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  const m = (...rules) => matchRows(ds, rules, now);
+  assert.deepStrictEqual(m({ column: 'Проект', op: 'eq', value: 'Rox' }), [0, 1]);
+  assert.deepStrictEqual(m({ column: 'Сегмент', op: 'in', value: ['VIP СЕГМЕНТ', 'Segment C'] }), [0, 2, 3]);
+  assert.deepStrictEqual(m({ column: 'Сегмент', op: 'empty' }), [1]);
+  assert.deepStrictEqual(m({ column: 'Сумма депозитов', op: 'gt', value: '100' }), [0, 2]);
+  assert.deepStrictEqual(m({ column: 'Сумма депозитов', op: 'between', value: ['0', '300'] }), [1, 2]);
+  assert.deepStrictEqual(m({ column: 'Регистрация', op: 'lastdays', value: '30' }), [0, 2]);
+  assert.deepStrictEqual(m({ column: 'Регистрация', op: 'before', value: '2026-01-01' }), [1]);
+  assert.deepStrictEqual(m({ column: 'Проект', op: 'eq', value: 'Jet' }, { column: 'Отключен', op: 'eq', value: 'Нет' }, { column: 'Сумма депозитов', op: 'notempty' }), [2]);
+  assert.deepStrictEqual(m(), [0, 1, 2, 3]);
+  assert.throws(() => m({ column: 'Регистрация', op: 'gt', value: '1' }), /не подходит/);
+  assert.throws(() => m({ column: 'Нет такой', op: 'eq', value: '1' }), /нет в этой базе/);
+});
 
 test('mailing: country and landing language by dialling code', () => {
   const lang = (p) => phoneCountry(p)?.lang;
