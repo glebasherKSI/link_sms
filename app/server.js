@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {
-  encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
+  COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 
@@ -432,13 +432,23 @@ const server = http.createServer(async (req, res) => {
         datasets[id] = { id, name, uploadedAt: new Date().toISOString(), rows: ds.rows, columns: describeColumns(ds) };
         persist('datasets.json', datasets);
         dsCache.set(id, ds);
-        return send(res, 200, datasets[id]);
+        // ready-made segments: every project split by the countries we mail to; finer splits are made by hand
+        const now = new Date().toISOString();
+        const auto = projectCountryPairs(ds);
+        for (const { project, country } of auto) {
+          const sid = crypto.randomUUID();
+          segments[sid] = { id: sid, name: `${project} · ${country}`, datasetId: id, auto: true, createdAt: now,
+            rules: [{ column: 'Проект', op: 'eq', value: project }, { column: COUNTRY_COLUMN, op: 'eq', value: country }] };
+        }
+        persist('segments.json', segments);
+        return send(res, 200, { ...datasets[id], autoSegments: auto.length });
       }
       const md = pathname.match(/^\/api\/datasets\/([\w-]+)$/);
       if (md && req.method === 'DELETE') {
         if (!datasets[md[1]]) return send(res, 404, { errors: ['База не найдена'] });
-        const used = Object.values(segments).filter((s) => s.datasetId === md[1]).map((s) => s.name);
-        if (used.length) return send(res, 409, { errors: [`База используется в сегментах: ${used.join(', ')}`] });
+        // a base takes its segments with it (the admin confirms with their count first)
+        for (const s of Object.values(segments)) if (s.datasetId === md[1]) delete segments[s.id];
+        persist('segments.json', segments);
         delete datasets[md[1]];
         dsCache.delete(md[1]);
         fs.rmSync(dsFile(md[1]), { force: true });

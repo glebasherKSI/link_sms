@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const {
   validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
   phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
-  encodeDataset, describeColumns, matchRows, cell,
+  encodeDataset, describeColumns, matchRows, cell, projectCountryPairs,
 } = require('./lib');
 
 const SAMPLE = '﻿"Проект";"E-mail";"Телефон";"Имя";"Сумма депозитов";"Регистрация";"Сегмент";"Отключен"\n'
@@ -17,12 +17,20 @@ const SAMPLE = '﻿"Проект";"E-mail";"Телефон";"Имя";"Сумма
 test('segments: dataset encoding drops personal columns and guesses types', () => {
   const ds = encodeDataset(SAMPLE);
   assert.strictEqual(ds.rows, 4);
-  assert.deepStrictEqual(ds.columns.map((c) => c.name), ['Проект', 'Телефон', 'Сумма депозитов', 'Регистрация', 'Сегмент', 'Отключен']);
+  assert.deepStrictEqual(ds.columns.map((c) => c.name), ['Проект', 'Телефон', 'Сумма депозитов', 'Регистрация', 'Сегмент', 'Отключен', 'Страна по номеру']);
+  assert.deepStrictEqual([0, 1, 2, 3].map((r) => cell(ds, 'Страна по номеру', r)), ['RU', 'RU', 'DE', 'PL']);
   const t = Object.fromEntries(describeColumns(ds).map((c) => [c.name, c]));
   assert.deepStrictEqual([t['Проект'].type, t['Сумма депозитов'].type, t['Регистрация'].type, t['Телефон'].type], ['text', 'number', 'date', 'number']);
   assert.deepStrictEqual(t['Проект'].values, [['Rox', 2], ['Jet', 2]]);
   assert.deepStrictEqual([t['Сумма депозитов'].min, t['Сумма депозитов'].max, t['Сумма депозитов'].filled], [0, 1500.5, 3]);
   assert.strictEqual(cell(ds, 'Телефон', 2), '4915100000003');
+});
+
+test('segments: project × country pairs for automatic segments, mailed countries only', () => {
+  const ds = encodeDataset(`${SAMPLE}"Jet";"e@x.io";"380500000005";"Eve";"1";"2026-12-01 10:00";"";"Нет"\n"Jet";"f@x.io";"";"Fay";"1";"2026-12-01 10:00";"";"Нет"\n`);
+  assert.deepStrictEqual(projectCountryPairs(ds), [
+    { project: 'Jet', country: 'DE', count: 1 }, { project: 'Jet', country: 'PL', count: 1 }, { project: 'Rox', country: 'RU', count: 2 },
+  ]);
 });
 
 test('segments: rules (AND) over text, number and date columns', () => {

@@ -577,7 +577,8 @@ function renderDatasets() {
   $('#datasetRows').replaceChildren(...datasetsList.map((d) => {
     const del = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Удалить' });
     del.addEventListener('click', async () => {
-      if (!confirm(`Удалить базу «${d.name}» с сервера?`)) return;
+      const own = segmentsList.filter((s) => s.datasetId === d.id).length;
+      if (!confirm(`Удалить базу «${d.name}» с сервера${own ? ` вместе с её сегментами (${own})` : ''}?`)) return;
       const r = await fetch(`/api/datasets/${d.id}`, { method: 'DELETE' });
       if (!r.ok) alert(((await r.json().catch(() => ({}))).errors || [`Ошибка ${r.status}`]).join('; '));
       loadSegments();
@@ -619,7 +620,9 @@ $('#dsUpload').addEventListener('click', () => {
   xhr.upload.onload = () => { status.textContent = 'Файл загружен, разбираю на сервере (до минуты)…'; };
   xhr.onload = () => {
     const out = (() => { try { return JSON.parse(xhr.responseText); } catch { return {}; } })();
-    status.textContent = xhr.status === 200 ? `Готово: ${fmt(out.rows)} игроков, ${out.columns.length} колонок` : `Ошибка: ${(out.errors || [xhr.status]).join('; ')}`;
+    status.textContent = xhr.status === 200
+      ? `Готово: ${fmt(out.rows)} игроков, ${out.columns.length} колонок; создано сегментов «проект · страна»: ${out.autoSegments}`
+      : `Ошибка: ${(out.errors || [xhr.status]).join('; ')}`;
     $('#dsFile').value = '';
     loadSegments();
   };
@@ -630,7 +633,9 @@ $('#dsUpload').addEventListener('click', () => {
 const ruleText = (r) => `${r.column} ${OP_LABELS[r.op] || r.op}${['empty', 'notempty'].includes(r.op) ? '' : ` ${Array.isArray(r.value) ? r.value.join(r.op === 'between' ? '…' : ', ') : r.value}`}`;
 
 function renderSegments() {
-  $('#segmentRows').replaceChildren(...segmentsList.map((s) => {
+  const q = $('#segSearch').value.trim().toLowerCase();
+  const shown = segmentsList.filter((s) => !q || s.name.toLowerCase().includes(q));
+  $('#segmentRows').replaceChildren(...shown.map((s) => {
     const edit = el('button', { type: 'button', className: 'btn sm', textContent: 'Изменить' });
     edit.addEventListener('click', () => openSegment(s));
     const del = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Удалить' });
@@ -639,13 +644,15 @@ function renderSegments() {
       await fetch(`/api/segments/${s.id}`, { method: 'DELETE' });
       loadSegments();
     });
-    return el('tr', {}, el('td', { textContent: s.name }), el('td', { textContent: dsById(s.datasetId)?.name || 'база удалена' }),
+    return el('tr', {}, el('td', {}, s.name, s.auto ? el('span', { className: 'pill', style: 'margin-left:6px', textContent: 'авто' }) : null),
+      el('td', { textContent: dsById(s.datasetId)?.name || 'база удалена' }),
       el('td', { textContent: s.count == null ? '—' : fmt(s.count) }),
       el('td', { className: 'hint', textContent: s.rules.length ? s.rules.map(ruleText).join(' · ') : 'все игроки базы' }),
       el('td', {}, edit, ' ', del));
   }));
-  if (!segmentsList.length) $('#segmentRows').append(el('tr', {}, el('td', { colSpan: 5, className: 'hint', textContent: 'Сегментов пока нет' })));
+  if (!shown.length) $('#segmentRows').append(el('tr', {}, el('td', { colSpan: 5, className: 'hint', textContent: q ? 'Ничего не найдено' : 'Сегментов пока нет' })));
 }
+$('#segSearch').addEventListener('input', renderSegments);
 
 // One condition row: column, operator for its type, value control for operator + column values.
 function ruleRow(rule = {}) {

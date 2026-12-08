@@ -179,6 +179,26 @@ function parseCsv(text, onRow, sep = ';') {
 // Columns that segmentation never needs: dropped on upload so the server keeps less personal data.
 const DROP_COLUMNS = new Set(['e-mail', 'email', 'псевдоним', 'имя', 'фамилия', 'год рождения', 'устройства']);
 const isEmpty = (v) => v === '' || v === '-';
+const COUNTRY_COLUMN = 'Страна по номеру';
+// countries we mail to: only these get automatic project × country segments
+const MAILED_COUNTRIES = ['RU', 'DE', 'AT', 'PL', 'LV', 'LT', 'BR'];
+
+// Project × country pairs with their player counts, for the segments created on upload.
+function projectCountryPairs(ds) {
+  const project = ds.columns.find((c) => c.name.toLowerCase() === 'проект');
+  const country = ds.columns.find((c) => c.name === COUNTRY_COLUMN);
+  if (!project || !country) return [];
+  const counts = new Map();
+  for (let r = 0; r < ds.rows; r++) {
+    const key = `${project.codes[r]}:${country.codes[r]}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return [...counts].map(([key, count]) => {
+    const [p, c] = key.split(':').map(Number);
+    return { project: project.dict[p], country: country.dict[c], count };
+  }).filter((x) => x.project && !isEmpty(x.project) && MAILED_COUNTRIES.includes(x.country))
+    .sort((a, b) => a.project.localeCompare(b.project) || MAILED_COUNTRIES.indexOf(a.country) - MAILED_COUNTRIES.indexOf(b.country));
+}
 const toNumber = (v) => (isEmpty(v) ? NaN : Number(String(v).replace(/\s/g, '').replace(',', '.')));
 const toDate = (v) => (/^\d{4}-\d{2}-\d{2}/.test(v) ? Date.parse(`${v.slice(0, 10)}T${(v.slice(11, 19) || '00:00:00').padEnd(8, ':00')}Z`) : NaN);
 
@@ -207,6 +227,18 @@ function encodeDataset(text) {
     });
   }, sep);
   if (!cols) throw new Error('Пустой файл');
+  // derived column: country by the phone's dialling code, the same rule the mailing uses for the language
+  const phone = cols.find((c) => c.name.toLowerCase() === 'телефон');
+  if (phone) {
+    const dict = [];
+    const index = new Map();
+    const map = phone.dict.map((v) => {
+      const country = phoneCountry(v.replace(/\D/g, ''))?.country || 'нет номера';
+      if (!index.has(country)) { index.set(country, dict.length); dict.push(country); }
+      return index.get(country);
+    });
+    cols.push({ name: COUNTRY_COLUMN, dict, codes: phone.codes.map((code) => map[code]) });
+  }
   for (const c of cols) {
     const filled = c.dict.filter((v) => !isEmpty(v));
     c.type = filled.length && filled.every((v) => /^\d{4}-\d{2}-\d{2}/.test(v)) ? 'date'
@@ -488,4 +520,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
