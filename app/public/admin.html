@@ -126,6 +126,13 @@
   #errors { color: var(--err); white-space: pre-line; background: var(--err-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
   #errors:empty { display: none; }
 
+  .seg-pick { display: grid; grid-template-columns: minmax(280px, 2fr) 1fr; gap: 14px; align-items: start; }
+  .seg-list { max-height: 240px; overflow: auto; border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px; background: #fff; }
+  .seg-list label { flex-direction: row; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--ink); cursor: pointer; }
+  .seg-list label:hover { background: #f5f6f8; }
+  .seg-list label input { width: 15px; height: 15px; flex: none; }
+  .seg-list label .n { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .seg-list .none { padding: 8px; }
   .rules { display: grid; gap: 8px; margin: 14px 0 10px; }
   .rule { display: grid; grid-template-columns: minmax(200px, 2fr) 170px minmax(160px, 2fr) auto; gap: 8px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fcfcfd; }
   .rule select[multiple] { height: 110px; padding: 4px; }
@@ -312,8 +319,12 @@
 
         <section class="card">
           <h2>1. База игроков <small>сегмент из раздела «Сегменты» или CSV-файл: нужны колонки «Проект» и «Телефон»; «Отключен» и «Аттрибуты» — для исключений</small></h2>
-          <div class="grid">
-            <label>Сегмент<select id="waveSegment"></select></label>
+          <div class="seg-pick">
+            <div class="field">Сегменты — можно несколько, игроки объединятся
+              <input id="waveSegSearch" type="search" placeholder="Поиск: DE, Rox · AT, VIP…">
+              <div id="waveSegments" class="seg-list"></div>
+              <span class="hint" id="waveSegSummary"></span>
+            </div>
             <label>или файл с компьютера<input type="file" id="baseFile" accept=".csv,text/csv"></label>
           </div>
           <p class="hint" id="baseStatus" style="margin-top:8px">Файл разбирается в браузере и на сервере не сохраняется.</p>

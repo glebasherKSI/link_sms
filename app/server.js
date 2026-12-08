@@ -149,17 +149,22 @@ function planWave(body) {
   if (!leads.length) errors.push('Выберите хотя бы одну кампанию');
   for (const c of leads) if (!c.project) errors.push(`У кампании «${c.title}» не выбран проект: базу не с чем сопоставить`);
   let rows = Array.isArray(body.rows) ? body.rows : [];
-  if (body.segmentId) {
-    const seg = segments[body.segmentId];
-    if (!seg) errors.push('Сегмент не найден');
-    else {
+  // several segments are merged; a player in two overlapping segments of the same base is taken once
+  const segIds = [...new Set([...(Array.isArray(body.segmentIds) ? body.segmentIds : []), ...(body.segmentId ? [body.segmentId] : [])])];
+  if (segIds.length) {
+    const picked = new Map(); // datasetId -> Set of row numbers
+    for (const id of segIds) {
+      const seg = segments[id];
+      if (!seg) { errors.push('Один из сегментов не найден — обновите страницу'); continue; }
       try {
-        const ds = loadDataset(seg.datasetId);
-        rows = mailingRows(ds, matchRows(ds, seg.rules));
+        const set = picked.get(seg.datasetId) || new Set();
+        for (const r of matchRows(loadDataset(seg.datasetId), seg.rules)) set.add(r);
+        picked.set(seg.datasetId, set);
       } catch (e) { errors.push(`Сегмент «${seg.name}»: ${e.message}`); }
     }
+    rows = [...picked].flatMap(([dsId, set]) => mailingRows(loadDataset(dsId), [...set]));
   }
-  if (!rows.length && !errors.length) errors.push(body.segmentId ? 'В сегменте нет игроков' : 'Загрузите CSV с базой игроков или выберите сегмент');
+  if (!rows.length && !errors.length) errors.push(segIds.length ? 'В выбранных сегментах нет игроков' : 'Загрузите CSV с базой игроков или выберите сегменты');
   const { bases, report } = buildBases(rows, leads, versionsOf, stoplist);
   const texts = body.texts || {};
   const senders = body.senders || {};

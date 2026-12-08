@@ -560,13 +560,35 @@ async function loadSegments() {
   segmentsList = Array.isArray(s) ? s : [];
   renderDatasets();
   renderSegments();
-  // the mailing wave can take a segment instead of a file
-  const pick = $('#waveSegment');
-  const keep = pick.value;
-  pick.replaceChildren(el('option', { value: '', textContent: '— не выбран (файл с компьютера) —' }),
-    ...segmentsList.map((x) => el('option', { value: x.id, textContent: `${x.name} · ${x.count == null ? '?' : fmt(x.count)} игроков` })));
-  pick.value = segmentsList.some((x) => x.id === keep) ? keep : '';
+  // the mailing wave takes one or more segments instead of a file
+  for (const id of [...waveSegIds]) if (!segmentsList.some((x) => x.id === id)) waveSegIds.delete(id);
+  renderWaveSegments();
 }
+
+const waveSegIds = new Set();
+function renderWaveSegments() {
+  const q = $('#waveSegSearch').value.trim().toLowerCase();
+  // chosen ones stay visible whatever the search says
+  const shown = segmentsList.filter((s) => waveSegIds.has(s.id) || !q || s.name.toLowerCase().includes(q));
+  $('#waveSegments').replaceChildren(...shown.map((s) => {
+    const tick = el('input', { type: 'checkbox', checked: waveSegIds.has(s.id) });
+    tick.addEventListener('change', () => {
+      if (tick.checked) waveSegIds.add(s.id); else waveSegIds.delete(s.id);
+      waveSegSummary();
+    });
+    return el('label', {}, tick, s.name, el('span', { className: 'n', textContent: s.count == null ? '?' : fmt(s.count) }));
+  }));
+  if (!shown.length) $('#waveSegments').append(el('div', { className: 'hint none', textContent: segmentsList.length ? 'Ничего не найдено' : 'Сегментов нет — загрузите базу в разделе «Сегменты»' }));
+  waveSegSummary();
+}
+function waveSegSummary() {
+  const chosen = segmentsList.filter((s) => waveSegIds.has(s.id));
+  const sum = chosen.reduce((a, s) => a + (s.count || 0), 0);
+  $('#waveSegSummary').textContent = chosen.length
+    ? `Выбрано: ${chosen.length} · до ${fmt(sum)} игроков (пересечения и исключения уберутся при проверке)`
+    : 'Сегменты не выбраны — будет использован файл с компьютера';
+}
+$('#waveSegSearch').addEventListener('input', renderWaveSegments);
 
 function datasetOptions(select, selected) {
   select.replaceChildren(...datasetsList.map((d) => el('option', { value: d.id, textContent: `${d.name} · ${fmt(d.rows)}` })));
@@ -851,9 +873,9 @@ for (const lang of LANG_ORDER) {
 
 function waveBody(dryRun) {
   const when = $('#waveTime').value ? new Date($('#waveTime').value) : null;
-  const segmentId = $('#waveSegment').value;
+  const segmentIds = [...waveSegIds];
   return {
-    rows: segmentId ? [] : baseRows, segmentId: segmentId || undefined, campaigns: wavePicks, wave: $('#waveName').value, dryRun,
+    rows: segmentIds.length ? [] : baseRows, segmentIds, campaigns: wavePicks, wave: $('#waveName').value, dryRun,
     scheduledAt: when ? when.toISOString() : null,
     texts: Object.fromEntries(LANG_ORDER.map((l) => [l, $(`[name="sms_${l}"]`).value])),
     senders: Object.fromEntries(LANG_ORDER.map((l) => [l, $(`[name="sender_${l}"]`).value])),
