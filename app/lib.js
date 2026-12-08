@@ -346,7 +346,7 @@ const EXCLUDE_ATTRS = /fraud|gambling_addict|complaints/i;
 // rows: [project, phone, disabled, attributes] from the player CSV; campaigns: campaigns of the wave in priority order,
 // each with its language versions. One SMS per number per wave: the first campaign that takes a number keeps it.
 function buildBases(rows, waveCampaigns, versionsOf, stoplist = new Set()) {
-  const report = { rows: rows.length, noPhone: 0, disabled: 0, flagged: 0, stoplist: 0, otherCountry: 0, noVersion: 0, otherProject: 0, duplicates: 0, byCountry: {} };
+  const report = { rows: rows.length, noPhone: 0, disabled: 0, flagged: 0, stoplist: 0, otherCountry: 0, noVersion: 0, otherProject: 0, otherProjects: {}, duplicates: 0, byCountry: {} };
   const priority = new Map(waveCampaigns.map((c, i) => [c.project, i]));
   // pass 1: drop rows that can't be sent; keep [priority, phone, country, version] for the rest
   const candidates = [];
@@ -358,7 +358,12 @@ function buildBases(rows, waveCampaigns, versionsOf, stoplist = new Set()) {
     if (EXCLUDE_ATTRS.test(attrs || '')) { report.flagged++; continue; }
     if (stoplist.has(phone)) { report.stoplist++; continue; }
     const p = priority.get(String(projectRaw || '').trim().toLowerCase());
-    if (p == null) { report.otherProject++; continue; }
+    if (p == null) {
+      report.otherProject++;
+      const name = String(projectRaw || '').trim() || '—';
+      report.otherProjects[name] = (report.otherProjects[name] || 0) + 1;
+      continue;
+    }
     if (!where.lang) { report.otherCountry++; continue; }
     const version = versionsOf(waveCampaigns[p]).find((v) => (v.lang || 'ru') === where.lang && v.active);
     if (!version) { report.noVersion++; continue; }

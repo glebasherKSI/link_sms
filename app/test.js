@@ -89,6 +89,7 @@ test('mailing: bases per language version, exclusions, one SMS per number in wav
     [report.disabled, report.flagged, report.stoplist, report.noVersion, report.otherCountry, report.otherProject, report.noPhone, report.duplicates],
     [1, 1, 1, 1, 1, 1, 1, 1]);
   assert.deepStrictEqual(report.byCountry, { RU: 2, DE: 1, AT: 1 });
+  assert.deepStrictEqual(report.otherProjects, { Fugu: 1 });
 });
 
 test('mailing: SMS parts for Latin and Cyrillic', () => {

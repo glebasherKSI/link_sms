@@ -189,7 +189,14 @@ async function createWave(body) {
   const when = new Date(body.scheduledAt);
   if (!(when > new Date(Date.now() + 2 * 60_000))) errors.push('Время отправки должно быть хотя бы на 2 минуты позже текущего');
   for (const p of planned) for (const pr of p.problems) errors.push(`${p.slug}: ${pr}`);
-  if (!planned.length && !errors.length) errors.push('После фильтров не осталось ни одного номера');
+  if (!planned.length && !errors.length) {
+    // the usual cause: segments of one project, campaigns of another; name both so it is obvious
+    const players = Object.entries(report.otherProjects).sort((a, b) => b[1] - a[1]).map(([n, k]) => `${n} (${k})`).join(', ');
+    const wave = [...new Set((body.campaigns || []).map((s) => campaigns[s]?.project).filter(Boolean))].join(', ');
+    errors.push(report.otherProject && report.otherProject >= report.rows - report.disabled - report.flagged - report.noPhone - report.stoplist
+      ? `Игроки выбранной базы из проектов: ${players}, а кампании волны — для проектов: ${wave || '—'}. Отметьте кампанию нужного проекта или выберите сегменты этого проекта.`
+      : 'После фильтров не осталось ни одного номера');
+  }
   if (!body.dryRun && !VIVASEND_API_KEY) errors.push('На сервере не задан VIVASEND_API_KEY');
   if (errors.length) return [422, { errors, report, bases: publicPlan(planned) }];
   if (body.dryRun) return [200, { dryRun: true, report, bases: publicPlan(planned) }];
