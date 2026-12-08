@@ -1,5 +1,8 @@
 .env
 app/data/
+# player databases and exports: personal data, never commit
+/data/
+*.csv
 geo/
 # local launch config holds a dev admin password
 .claude/launch.json
