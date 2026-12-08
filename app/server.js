@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {
   COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
-  LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
+  LANG_DEFAULTS, languageCopy, pickVersion, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 
 const {
@@ -298,6 +298,43 @@ async function createLanguageCopies(slug, langs) {
   return [200, { created, failed }];
 }
 
+// One campaign per project, in every chosen language, from a template campaign: a language the template
+// already has is copied with its translated texts, the others get the lead's texts with that language's buttons.
+async function createForProjects(body) {
+  const src = campaigns[body.from];
+  if (!src) return [404, { errors: ['Кампания-образец не найдена'] }];
+  const ids = [...new Set(Array.isArray(body.projects) ? body.projects : [])].filter((id) => projects[id]);
+  const langs = Object.keys(LANG_DEFAULTS).filter((l) => (body.langs || []).includes(l));
+  const suffix = String(body.suffix || '').trim().toLowerCase();
+  if (!ids.length) return [422, { errors: ['Выберите хотя бы один проект'] }];
+  if (!langs.length) return [422, { errors: ['Выберите хотя бы один язык'] }];
+  if (!/^[a-z0-9-]{0,20}$/.test(suffix)) return [422, { errors: ['Окончание адреса: латиница, цифры, дефис (до 20)'] }];
+  const lead = versionsOf(src).find((v) => v.slug === groupOf(src)) || src;
+  const template = Object.fromEntries(versionsOf(src).map((v) => [v.lang || 'ru', v]));
+  const created = [];
+  const failed = [];
+  for (const pid of ids) {
+    const base = suffix ? `${pid}-${suffix}` : pid;
+    if (Object.values(campaigns).some((c) => groupOf(c) === base)) { failed.push(`${base}: такая кампания уже есть`); continue; }
+    for (const [i, lang] of langs.entries()) {
+      const slug = i ? `${base}-${lang}` : base;
+      if (campaigns[slug]) { failed.push(`${slug}: адрес уже занят`); continue; }
+      const { body: copy } = languageCopy(template[lang] || lead, lang);
+      // "Rox: бонусы" in the template becomes "Izzi: бонусы" for Izzi
+      const from = projects[src.project]?.name;
+      const rename = (s) => (from && s ? s.replaceAll(from, projects[pid].name) : s);
+      const [status, out] = await saveCampaign(slug, {
+        ...copy, lang, group: base, project: pid, active: true,
+        title: rename(copy.title), subtitle: rename(copy.subtitle), terms: rename(copy.terms),
+        bonuses: copy.bonuses.map((b) => ({ ...b, url: '' })), // own links belong to the template's project
+      });
+      if (status === 200) created.push(slug);
+      else failed.push(`${slug}: ${out.errors.join('; ')}`);
+    }
+  }
+  return [200, { created, failed }];
+}
+
 // A changed template must reach Shlink, so links already sent in SMS lead to the new address.
 async function saveProject(id, body) {
   const { project, errors } = validateProject(body, id);
@@ -333,10 +370,12 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, fs.readFileSync(path.join(PUB, 'landing.html')), 'text/html; charset=utf-8');
     }
 
+    // one link serves every language version of the campaign: the visitor's browser language picks it
     m = pathname.match(/^\/api\/public\/([a-z0-9-]+)$/);
     if (m && req.method === 'GET') {
-      const c = campaigns[m[1]];
-      if (!c || !c.active) return send(res, 404, { error: 'not found' });
+      const linked = campaigns[m[1]];
+      if (!linked || !linked.active) return send(res, 404, { error: 'not found' });
+      const c = pickVersion(linked, versionsOf(linked), req.headers['accept-language'], new URL(req.url, 'http://x').searchParams.get('lang'));
       const { shortUrl, project, utmSource, utmMedium, utmCampaign, ...rest } = c;
       return send(res, 200, {
         ...rest,
@@ -585,6 +624,10 @@ const server = http.createServer(async (req, res) => {
       const tr = pathname.match(/^\/api\/campaigns\/([^/]+)\/translations$/);
       if (tr && req.method === 'POST') {
         const [status, body] = await createLanguageCopies(decodeURIComponent(tr[1]), (await readJson(req, 10_000)).langs);
+        return send(res, status, body);
+      }
+      if (pathname === '/api/campaigns/for-projects' && req.method === 'POST') {
+        const [status, body] = await createForProjects(await readJson(req, 100_000));
         return send(res, status, body);
       }
       m = pathname.match(/^\/api\/campaigns\/([^/]+)$/);

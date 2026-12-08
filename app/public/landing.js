@@ -134,7 +134,9 @@ function reelItems(bonuses, win) {
   return items;
 }
 
-fetch(`/api/public/${encodeURIComponent(slug)}`)
+// ?lang= forces a version (admin preview); otherwise the server picks it by the browser language
+const forcedLang = new URLSearchParams(location.search).get('lang');
+fetch(`/api/public/${encodeURIComponent(slug)}${forcedLang ? `?lang=${encodeURIComponent(forcedLang)}` : ''}`)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then(render)
   .catch(() => app.replaceChildren(el('p', { className: 'msg', textContent: t.unavailable })));
@@ -162,7 +164,7 @@ function render(c) {
     try {
       // the server draws and remembers the prize for this recipient; r comes from the mailing link
       const r = new URLSearchParams(location.search).get('r');
-      const res = await fetch(`/api/public/${encodeURIComponent(slug)}/open${r ? `?r=${encodeURIComponent(r)}` : ''}`, { method: 'POST' });
+      const res = await fetch(`/api/public/${encodeURIComponent(c.slug)}/open${r ? `?r=${encodeURIComponent(r)}` : ''}`, { method: 'POST' });
       if (!res.ok) throw new Error(String(res.status));
       const { index } = await res.json();
       if (!c.bonuses[index]) throw new Error('bad index');

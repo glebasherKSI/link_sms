@@ -157,6 +157,7 @@ function edit(c) {
   form.hidden = false;
   form.dataset.open = '1';
   $('#empty').hidden = true;
+  $('#bulk').hidden = true;
   $('#errors').textContent = '';
   $('#status').textContent = '';
   const v = c || {
@@ -330,9 +331,86 @@ form.addEventListener('submit', async (ev) => {
 });
 
 $('#new').addEventListener('click', () => edit(null));
+
+// ---------- campaigns for many projects at once ----------
+
+const bulkPicked = new Set();
+const bulkBase = (pid) => [pid, $('#bulkSuffix').value.trim().toLowerCase()].filter(Boolean).join('-');
+
+function openBulk() {
+  current = null;
+  delete form.dataset.open;
+  form.hidden = true;
+  $('#empty').hidden = true;
+  $('#bulk').hidden = false;
+  $('#bulkErrors').hidden = true;
+  $('#bulkResult').replaceChildren();
+  const leads = campaigns.filter((c) => groupOf(c) === c.slug);
+  const was = $('#bulkFrom').value;
+  $('#bulkFrom').replaceChildren(...leads.map((c) => el('option', { value: c.slug, textContent: `${c.title} (${c.slug})` })));
+  if (leads.some((c) => c.slug === was)) $('#bulkFrom').value = was;
+  if (!$('#bulkLangs').children.length) {
+    $('#bulkLangs').replaceChildren(...Object.entries(LANGS).map(([lang, l]) => el('label', { className: 'ver missing' },
+      el('input', { type: 'checkbox', value: lang, checked: true }), el('span', { className: 'lang', textContent: lang.toUpperCase() }), l.name)));
+  }
+  renderList();
+  renderBulk();
+}
+
+function renderBulk() {
+  const from = campaigns.find((c) => c.slug === $('#bulkFrom').value);
+  const have = from ? campaigns.filter((x) => groupOf(x) === from.slug).map((x) => (x.lang || 'ru').toUpperCase()) : [];
+  const langs = $$('#bulkLangs input:checked').map((x) => x.value);
+  const untranslated = langs.filter((l) => !have.includes(l.toUpperCase())).map((l) => l.toUpperCase());
+  $('#bulkFromHint').textContent = !from ? 'Сначала создайте и настройте одну кампанию: она станет образцом.'
+    : `Тексты берутся из версий образца: ${have.join(', ')}.${untranslated.length ? ` Для ${untranslated.join(', ')} у образца версии нет — туда попадут тексты основной версии, их нужно будет перевести (или сначала добавьте образцу эти языки).` : ''}`;
+  const q = $('#bulkSearch').value.trim().toLowerCase();
+  const existing = (pid) => campaigns.filter((c) => c.project === pid && groupOf(c) === c.slug).map((c) => c.slug);
+  $('#bulkProjects').replaceChildren(...projects.filter((p) => !q || `${p.name} ${p.id}`.toLowerCase().includes(q)).map((p) => {
+    const box = el('input', { type: 'checkbox', checked: bulkPicked.has(p.id) });
+    box.addEventListener('change', () => { (box.checked ? bulkPicked.add(p.id) : bulkPicked.delete(p.id)); renderBulk(); });
+    const has = existing(p.id);
+    return el('label', {}, box, p.name,
+      el('span', { className: 'n', textContent: [has.length ? `есть: ${has.join(', ')}` : '', `→ ${bulkBase(p.id)}`].filter(Boolean).join(' · ') }));
+  }));
+  const n = bulkPicked.size;
+  $('#bulkCount').textContent = `отмечено ${n}; будет создано ${n * langs.length} версий`;
+  $('#bulkCreate').disabled = !from || !n || !langs.length;
+}
+
+$('#bulkOpen').addEventListener('click', openBulk);
+for (const id of ['#bulkFrom', '#bulkLangs']) $(id).addEventListener('change', renderBulk);
+for (const id of ['#bulkSuffix', '#bulkSearch']) $(id).addEventListener('input', renderBulk);
+$('#bulkFree').addEventListener('click', () => {
+  for (const p of projects) if (!campaigns.some((c) => c.project === p.id)) bulkPicked.add(p.id);
+  renderBulk();
+});
+$('#bulkNone').addEventListener('click', () => { bulkPicked.clear(); renderBulk(); });
+$('#bulkCreate').addEventListener('click', async () => {
+  const btn = $('#bulkCreate');
+  btn.disabled = true;
+  btn.textContent = 'Создаю…';
+  const r = await fetch('/api/campaigns/for-projects', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: $('#bulkFrom').value, suffix: $('#bulkSuffix').value, projects: [...bulkPicked], langs: $$('#bulkLangs input:checked').map((x) => x.value) }),
+  });
+  const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  btn.textContent = 'Создать';
+  $('#bulkErrors').hidden = !body.errors;
+  $('#bulkErrors').textContent = (body.errors || []).join('\n');
+  if (r.ok) {
+    bulkPicked.clear();
+    await load();
+    openBulk();
+    $('#bulkResult').replaceChildren(...[
+      body.created.length && el('p', { className: 'ok-box', textContent: `Создано ${body.created.length}: ${body.created.join(', ')}` }),
+      body.failed.length && el('div', { className: 'errors-box', style: 'margin-top:10px', textContent: `Не создано:\n${body.failed.join('\n')}` }),
+    ].filter(Boolean));
+  } else renderBulk();
+});
 $('#search').addEventListener('input', renderList);
 $('#addBonus').addEventListener('click', () => { addBonus(); updatePreview(); });
-$('#preview').addEventListener('click', () => window.open(`/c/${current}`, '_blank', 'noopener'));
+$('#preview').addEventListener('click', () => window.open(`/c/${current}?lang=${form.elements.lang.value}`, '_blank', 'noopener'));
 $('#delete').addEventListener('click', async () => {
   if (!confirm(`Удалить кампанию «${current}»? Лендинг перестанет открываться. Ссылки и статистика в Shlink останутся.`)) return;
   await fetch(`/api/campaigns/${encodeURIComponent(current)}`, { method: 'DELETE' });

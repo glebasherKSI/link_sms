@@ -226,6 +226,7 @@
   <aside>
     <div class="side-head">
       <button class="btn primary" id="new" type="button">+ Новая кампания</button>
+      <button class="btn" id="bulkOpen" type="button">+ Кампании для проектов</button>
       <input id="search" type="search" placeholder="Поиск по названию, slug, проекту" aria-label="Поиск кампании">
     </div>
     <ul id="list"></ul>
@@ -390,6 +391,39 @@
         <p>Слева — список кампаний. Или создайте новую.</p>
       </div>
 
+      <section id="bulk" hidden>
+        <div class="editor-head">
+          <div>
+            <h1>Кампании для проектов</h1>
+            <div class="sub"><span>копия образца для каждого проекта: призы, оформление и переводы; ссылки бонусов строятся из шаблона проекта</span></div>
+          </div>
+          <div class="head-actions"><button class="btn primary" type="button" id="bulkCreate">Создать</button></div>
+        </div>
+        <div class="errors-box" id="bulkErrors" hidden></div>
+        <section class="card">
+          <h2>1. Образец и адрес</h2>
+          <div class="grid">
+            <label>Кампания-образец<select id="bulkFrom"></select></label>
+            <label>Окончание адреса<input id="bulkSuffix" value="promo" maxlength="20"></label>
+          </div>
+          <p class="hint" id="bulkFromHint" style="margin-top:8px"></p>
+        </section>
+        <section class="card">
+          <h2>2. Языки <small>лендинг покажет версию на языке браузера посетителя; если такой нет — EN</small></h2>
+          <div class="versions" id="bulkLangs"></div>
+        </section>
+        <section class="card">
+          <h2>3. Проекты <small id="bulkCount"></small></h2>
+          <div class="versions" style="margin-bottom:8px">
+            <input id="bulkSearch" type="search" placeholder="Поиск проекта" style="max-width:260px">
+            <button class="btn sm" type="button" id="bulkFree">Отметить проекты без кампаний</button>
+            <button class="btn ghost sm" type="button" id="bulkNone">Снять все</button>
+          </div>
+          <div id="bulkProjects" class="seg-list"></div>
+        </section>
+        <div id="bulkResult"></div>
+      </section>
+
       <form id="form" hidden novalidate>
         <div class="editor-head">
           <div>
@@ -432,7 +466,7 @@
           </section>
 
           <section class="card" id="versionsCard">
-            <h2>Языковые версии <small>копия кампании на другом языке: бонусы, промокоды, ссылки и оформление переносятся, тексты нужно перевести</small></h2>
+            <h2>Языковые версии <small>одна ссылка на все версии: лендинг показывает версию на языке браузера, если её нет — EN. В копию переносятся бонусы, ссылки и оформление, тексты нужно перевести</small></h2>
             <div id="versions"></div>
           </section>
 

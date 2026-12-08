@@ -434,6 +434,23 @@ function languageCopy(source, lang) {
   };
 }
 
+// The language version a visitor sees: an explicit ?lang= first, then the browser languages in their
+// Accept-Language order, then English, then the version the link points to.
+function pickVersion(linked, versions, acceptLanguage = '', forced = '') {
+  const byLang = Object.fromEntries(versions.filter((v) => v.active).map((v) => [v.lang || 'ru', v]));
+  const wanted = String(acceptLanguage).split(',')
+    .map((part, i) => {
+      const [tag, ...params] = part.trim().split(';');
+      const q = Number(params.find((p) => p.trim().startsWith('q='))?.trim().slice(2) ?? 1);
+      return { lang: tag.trim().toLowerCase().split('-')[0], q: Number.isFinite(q) ? q : 0, i };
+    })
+    .filter((x) => x.lang && x.q > 0)
+    .sort((a, b) => b.q - a.q || a.i - b.i)
+    .map((x) => x.lang);
+  for (const lang of [forced, ...wanted, 'en']) if (byLang[lang]) return byLang[lang];
+  return linked;
+}
+
 function osOf(ua = '') {
   if (/Android/i.test(ua)) return 'Android';
   if (/iPhone|iPad|iPod|iOS/i.test(ua)) return 'iOS';
@@ -525,4 +542,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
