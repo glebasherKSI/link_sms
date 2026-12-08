@@ -8,6 +8,28 @@ const {
   encodeDataset, describeColumns, matchRows, cell, projectCountryPairs, pickVersion,
 } = require('./lib');
 
+test('draws: SQLite store imports the old draws.json once, keeps prizes across reopen', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { openDraws } = require('./draws');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'draws-'));
+  const db = path.join(dir, 'draws.sqlite');
+  const json = path.join(dir, 'draws.json');
+  fs.writeFileSync(json, JSON.stringify({ 'a:r:1': 'GIFT11', 'a:c:x': 'FS50' }));
+  let d = openDraws(db, json);
+  assert.strictEqual(d.get('a:r:1'), 'GIFT11');
+  assert.strictEqual(d.get('nope'), undefined);
+  d.set('a:r:1', 'CASH5'); // prize removed from the campaign -> redrawn
+  d.set('b:r:2', 'GIFT11');
+  d.close();
+  assert.ok(!fs.existsSync(json) && fs.existsSync(`${json}.migrated`));
+  d = openDraws(db, json);
+  assert.deepStrictEqual([d.get('a:r:1'), d.get('a:c:x'), d.get('b:r:2')], ['CASH5', 'FS50', 'GIFT11']);
+  d.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('landing: version by browser language, ?lang= first, then EN, then the linked one', () => {
   const v = (lang, active = true) => ({ slug: `x-${lang}`, lang, active });
   const all = [v('ru'), v('en'), v('de'), v('pt', false)];

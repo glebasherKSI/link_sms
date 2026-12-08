@@ -8,6 +8,7 @@ const {
   COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   LANG_DEFAULTS, languageCopy, pickVersion, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
+const { openDraws } = require('./draws');
 
 const {
   PORT = 3000,
@@ -36,8 +37,8 @@ const load = (name) => {
 };
 const campaigns = load('campaigns.json');
 const projects = load('projects.json');
-// shortcut: one JSON map "campaign:recipient" -> prize code, rewritten on every new draw; move to a DB past ~100k opens
-const draws = load('draws.json');
+// "campaign:recipient" -> prize code, in SQLite (the old draws.json is imported once)
+const draws = openDraws(path.join(DATA_DIR, 'draws.sqlite'), path.join(DATA_DIR, 'draws.json'));
 // mailings created in VivaSend (no phone numbers are kept, only counts), the stop-list, processed webhook ids
 const mailings = load('mailings.json');
 const stoplist = new Set(load('stoplist.json').phones || []);
@@ -402,11 +403,10 @@ const server = http.createServer(async (req, res) => {
         who = `c:${id}`;
       }
       const key = `${c.slug}:${who}`;
-      let index = c.bonuses.findIndex((b) => b.code === draws[key]);
+      let index = c.bonuses.findIndex((b) => b.code === draws.get(key));
       if (index < 0) { // first open, or the prize was removed from the campaign since
         index = drawPrize(c.bonuses);
-        draws[key] = c.bonuses[index].code;
-        persist('draws.json', draws);
+        draws.set(key, c.bonuses[index].code);
       }
       return send(res, 200, { index });
     }
