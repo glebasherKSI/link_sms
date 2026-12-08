@@ -15,25 +15,25 @@ const PALETTE = ['#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899', '#22c55e', '#3b82f6
 const I18N = {
   ru: {
     openChest: 'Открыть сундук', mayDrop: 'Что может выпасть', prizesInfo: 'Призы и шансы', close: 'Закрыть', chance: 'шанс',
-    youGot: 'Вам выпало', yours: 'Ваш бонус', claim: 'Забрать бонус', terms: 'Условия акции и шансы',
+    youGot: 'Вам выпало', yours: 'Ваш бонус', claim: 'Забрать бонус', terms: 'Условия акции',
     foot: '18+ · Играйте ответственно', opening: 'Открываем…', code: 'Промокод', copy: 'копировать', copied: 'скопировано ✓',
     reserved: 'Бонус закреплён за вами', unavailable: 'Акция недоступна', error: 'Не получилось открыть, попробуйте ещё раз',
   },
   en: {
     openChest: 'Open the chest', mayDrop: 'What you can win', prizesInfo: 'Prizes and odds', close: 'Close', chance: 'chance',
-    youGot: 'You got', yours: 'Your bonus', claim: 'Claim bonus', terms: 'Terms and odds',
+    youGot: 'You got', yours: 'Your bonus', claim: 'Claim bonus', terms: 'Terms and conditions',
     foot: '18+ · Play responsibly', opening: 'Opening…', code: 'Promo code', copy: 'copy', copied: 'copied ✓',
     reserved: 'This bonus is reserved for you', unavailable: 'This offer is not available', error: 'Couldn’t open the chest, please try again',
   },
   pt: {
     openChest: 'Abrir o baú', mayDrop: 'O que pode sair', prizesInfo: 'Prêmios e chances', close: 'Fechar', chance: 'chance',
-    youGot: 'Você ganhou', yours: 'Seu bônus', claim: 'Resgatar bônus', terms: 'Termos e chances',
+    youGot: 'Você ganhou', yours: 'Seu bônus', claim: 'Resgatar bônus', terms: 'Termos e condições',
     foot: '18+ · Jogue com responsabilidade', opening: 'Abrindo…', code: 'Código promocional', copy: 'copiar', copied: 'copiado ✓',
     reserved: 'Este bônus está reservado para você', unavailable: 'Oferta indisponível', error: 'Não foi possível abrir, tente novamente',
   },
   de: {
     openChest: 'Truhe öffnen', mayDrop: 'Das kannst du gewinnen', prizesInfo: 'Preise und Chancen', close: 'Schließen', chance: 'Chance',
-    youGot: 'Du hast gewonnen', yours: 'Dein Bonus', claim: 'Bonus holen', terms: 'Bedingungen und Chancen',
+    youGot: 'Du hast gewonnen', yours: 'Dein Bonus', claim: 'Bonus holen', terms: 'Teilnahmebedingungen',
     foot: '18+ · Spiele verantwortungsbewusst', opening: 'Wird geöffnet…', code: 'Promocode', copy: 'kopieren', copied: 'kopiert ✓',
     reserved: 'Dieser Bonus ist für dich reserviert', unavailable: 'Dieses Angebot ist nicht verfügbar', error: 'Öffnen fehlgeschlagen, bitte versuche es erneut',
   },
@@ -188,9 +188,6 @@ function render(c) {
       el('h1', { textContent: c.title }),
       c.subtitle ? el('p', { className: 'sub', textContent: c.subtitle }) : null),
     chest,
-    el('details', { className: 'info' }, el('summary', { textContent: t.terms }),
-      c.terms ? el('p', { textContent: c.terms }) : null,
-      el('table', {}, ...c.bonuses.map((b) => el('tr', {}, el('td', { textContent: b.label }), el('td', { textContent: chance(b) }))))),
     el('p', { className: 'foot', textContent: t.foot }),
   ].filter(Boolean));
 
@@ -214,7 +211,9 @@ function openPrizes(c, chance, opener) {
         el('span', { className: 'pct' }, el('b', { textContent: chance(b) }), el('small', { textContent: t.chance })));
       row.style.setProperty('--pc', b.color);
       return row;
-    })));
+    })),
+    // campaign terms live here now that the page has no terms link
+    c.terms ? el('div', { className: 'terms' }, el('h3', { textContent: t.terms }), el('p', { textContent: c.terms })) : null);
   const sheet = el('div', { className: 'sheet', role: 'dialog', ariaModal: 'true', ariaLabel: t.mayDrop }, panel);
   const shut = () => {
     sheet.classList.add('closing');
