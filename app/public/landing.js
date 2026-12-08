@@ -14,30 +14,26 @@ const PALETTE = ['#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899', '#22c55e', '#3b82f6
 // Interface texts per campaign language; campaign texts themselves come from the admin.
 const I18N = {
   ru: {
-    offer: 'Персональное предложение', openChest: 'Открыть сундук', mayDrop: 'Что может выпасть', youGot: 'Вам выпало', yours: 'Ваш бонус',
-    claim: 'Забрать бонус', how: 'Как получить бонус', step1: 'Нажмите «Открыть сундук» — бонус выпадет случайно',
-    step2: 'Скопируйте промокод, он закреплён за вами', step3: 'Перейдите на сайт и активируйте бонус', terms: 'Условия акции и шансы',
+    openChest: 'Открыть сундук', mayDrop: 'Что может выпасть', prizesInfo: 'Призы и шансы', close: 'Закрыть', chance: 'шанс',
+    youGot: 'Вам выпало', yours: 'Ваш бонус', claim: 'Забрать бонус', terms: 'Условия акции и шансы',
     foot: '18+ · Играйте ответственно', opening: 'Открываем…', code: 'Промокод', copy: 'копировать', copied: 'скопировано ✓',
     reserved: 'Бонус закреплён за вами', unavailable: 'Акция недоступна', error: 'Не получилось открыть, попробуйте ещё раз',
   },
   en: {
-    offer: 'Personal offer', openChest: 'Open the chest', mayDrop: 'What you can win', youGot: 'You got', yours: 'Your bonus',
-    claim: 'Claim bonus', how: 'How to get your bonus', step1: 'Tap “Open the chest” — your bonus is drawn at random',
-    step2: 'Copy your promo code — it’s reserved for you', step3: 'Go to the site and activate your bonus', terms: 'Terms and odds',
+    openChest: 'Open the chest', mayDrop: 'What you can win', prizesInfo: 'Prizes and odds', close: 'Close', chance: 'chance',
+    youGot: 'You got', yours: 'Your bonus', claim: 'Claim bonus', terms: 'Terms and odds',
     foot: '18+ · Play responsibly', opening: 'Opening…', code: 'Promo code', copy: 'copy', copied: 'copied ✓',
     reserved: 'This bonus is reserved for you', unavailable: 'This offer is not available', error: 'Couldn’t open the chest, please try again',
   },
   pt: {
-    offer: 'Oferta exclusiva', openChest: 'Abrir o baú', mayDrop: 'O que pode sair', youGot: 'Você ganhou', yours: 'Seu bônus',
-    claim: 'Resgatar bônus', how: 'Como receber seu bônus', step1: 'Toque em “Abrir o baú” — o bônus é sorteado',
-    step2: 'Copie o código promocional — ele é reservado para você', step3: 'Acesse o site e ative seu bônus', terms: 'Termos e chances',
+    openChest: 'Abrir o baú', mayDrop: 'O que pode sair', prizesInfo: 'Prêmios e chances', close: 'Fechar', chance: 'chance',
+    youGot: 'Você ganhou', yours: 'Seu bônus', claim: 'Resgatar bônus', terms: 'Termos e chances',
     foot: '18+ · Jogue com responsabilidade', opening: 'Abrindo…', code: 'Código promocional', copy: 'copiar', copied: 'copiado ✓',
     reserved: 'Este bônus está reservado para você', unavailable: 'Oferta indisponível', error: 'Não foi possível abrir, tente novamente',
   },
   de: {
-    offer: 'Persönliches Angebot', openChest: 'Truhe öffnen', mayDrop: 'Das kannst du gewinnen', youGot: 'Du hast gewonnen', yours: 'Dein Bonus',
-    claim: 'Bonus holen', how: 'So erhältst du deinen Bonus', step1: 'Tippe auf „Truhe öffnen“ – dein Bonus wird zufällig gezogen',
-    step2: 'Kopiere deinen Promocode – er ist für dich reserviert', step3: 'Gehe auf die Website und aktiviere deinen Bonus', terms: 'Bedingungen und Chancen',
+    openChest: 'Truhe öffnen', mayDrop: 'Das kannst du gewinnen', prizesInfo: 'Preise und Chancen', close: 'Schließen', chance: 'Chance',
+    youGot: 'Du hast gewonnen', yours: 'Dein Bonus', claim: 'Bonus holen', terms: 'Bedingungen und Chancen',
     foot: '18+ · Spiele verantwortungsbewusst', opening: 'Wird geöffnet…', code: 'Promocode', copy: 'kopieren', copied: 'kopiert ✓',
     reserved: 'Dieser Bonus ist für dich reserviert', unavailable: 'Dieses Angebot ist nicht verfügbar', error: 'Öffnen fehlgeschlagen, bitte versuche es erneut',
   },
@@ -178,37 +174,64 @@ function render(c) {
     }
   });
 
+  const infoBtn = el('button', { className: 'info-btn', type: 'button', textContent: 'i', ariaLabel: t.prizesInfo, ariaHasPopup: 'dialog' });
+  infoBtn.addEventListener('click', () => openPrizes(c, chance, infoBtn));
   const chest = el('section', { className: 'chest' },
     el('div', { className: 'rays' }),
+    infoBtn,
     chestArt('main'),
-    el('div', { className: 'odds-title', textContent: t.mayDrop }),
-    el('div', { className: 'odds' }, ...c.bonuses.map((b) => {
-      const chip = el('span', { className: 'chip' }, el('img', { src: iconFor(b), alt: '' }), b.label);
-      chip.style.setProperty('--pc', b.color);
-      return chip;
-    })),
     open, error);
 
-  const step = (n, text) => el('div', { className: 'step' }, el('b', { textContent: String(n) }), el('span', { textContent: text }));
-  app.replaceChildren(
-    el('div', { className: 'top' },
-      c.logo ? el('img', { className: 'logo', src: c.logo, alt: '' }) : el('span'),
-      el('span', { className: 'pill' }, el('span', { className: 'dot' }), t.offer)),
+  app.replaceChildren(...[
+    c.logo ? el('div', { className: 'top' }, el('img', { className: 'logo', src: c.logo, alt: '' })) : null,
     el('header', { className: 'hero' },
       el('h1', { textContent: c.title }),
       c.subtitle ? el('p', { className: 'sub', textContent: c.subtitle }) : null),
     chest,
-    el('section', { className: 'steps' }, el('h2', { textContent: t.how }), step(1, t.step1), step(2, t.step2), step(3, t.step3)),
     el('details', { className: 'info' }, el('summary', { textContent: t.terms }),
       c.terms ? el('p', { textContent: c.terms }) : null,
       el('table', {}, ...c.bonuses.map((b) => el('tr', {}, el('td', { textContent: b.label }), el('td', { textContent: chance(b) }))))),
-    el('p', { className: 'foot', textContent: t.foot }));
+    el('p', { className: 'foot', textContent: t.foot }),
+  ].filter(Boolean));
 
   // shown again right away on a return visit from the same device
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch { /* private mode */ }
   const i = c.bonuses.findIndex((b) => b.code === saved);
   if (i >= 0) openChest(c, i, false);
+}
+
+// Bottom sheet with every prize and its chance; closes on ✕, the backdrop, a swipe down or Esc.
+function openPrizes(c, chance, opener) {
+  const close = el('button', { className: 'sheet-close', type: 'button', textContent: '✕', ariaLabel: t.close });
+  const panel = el('div', { className: 'sheet-panel' },
+    el('span', { className: 'grip', ariaHidden: 'true' }),
+    el('div', { className: 'sheet-head' }, el('h2', { textContent: t.mayDrop }), close),
+    el('ul', { className: 'prizes' }, ...c.bonuses.map((b) => {
+      const row = el('li', {},
+        el('img', { src: iconFor(b), alt: '' }),
+        el('span', { className: 'what' }, el('b', { textContent: b.label }), b.note ? el('small', { textContent: b.note }) : null),
+        el('span', { className: 'pct' }, el('b', { textContent: chance(b) }), el('small', { textContent: t.chance })));
+      row.style.setProperty('--pc', b.color);
+      return row;
+    })));
+  const sheet = el('div', { className: 'sheet', role: 'dialog', ariaModal: 'true', ariaLabel: t.mayDrop }, panel);
+  const shut = () => {
+    sheet.classList.add('closing');
+    setTimeout(() => { sheet.remove(); document.body.style.overflow = ''; opener.focus({ preventScroll: true }); }, reducedMotion ? 0 : 220);
+    removeEventListener('keydown', onKey);
+  };
+  const onKey = (e) => { if (e.key === 'Escape') shut(); };
+  close.addEventListener('click', shut);
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) shut(); });
+  // swipe down on the panel to dismiss
+  let y0 = null;
+  panel.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+  panel.addEventListener('touchend', (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 70) shut(); y0 = null; });
+  addEventListener('keydown', onKey);
+  document.body.style.overflow = 'hidden';
+  document.body.append(sheet);
+  close.focus({ preventScroll: true });
 }
 
 async function openChest(c, win, animate) {
