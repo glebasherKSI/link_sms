@@ -8,10 +8,10 @@ const IMG_DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const RESERVED = ['admin', 'api', 'static', 'healthz', 'rest'];
 // Landing languages and their default button texts; the rest of the interface is translated in landing.js.
 const LANG_DEFAULTS = {
-  ru: { openText: 'Открыть', buttonText: 'Забрать бонус' },
-  en: { openText: 'Open', buttonText: 'Claim bonus' },
-  pt: { openText: 'Abrir', buttonText: 'Resgatar bônus' },
-  de: { openText: 'Öffnen', buttonText: 'Bonus holen' },
+  ru: { openText: 'Открыть сундук', buttonText: 'Забрать бонус' },
+  en: { openText: 'Open the chest', buttonText: 'Claim bonus' },
+  pt: { openText: 'Abrir o baú', buttonText: 'Resgatar bônus' },
+  de: { openText: 'Truhe öffnen', buttonText: 'Bonus holen' },
 };
 const MAX_IMG = 1_500_000; // base64 length, ~1.1 MB file
 
@@ -95,10 +95,13 @@ function validateCampaign(input, slug, projects = {}) {
   };
 
   const rawBonuses = Array.isArray(o.bonuses) ? o.bonuses : [];
-  if (rawBonuses.length < 1 || rawBonuses.length > 6) errors.push('Лутбоксов должно быть от 1 до 6');
+  if (rawBonuses.length < 2 || rawBonuses.length > 6) errors.push('Призов в сундуке должно быть от 2 до 6');
   const bonuses = rawBonuses.slice(0, 6).map((raw, i) => {
     const b = raw && typeof raw === 'object' ? raw : {};
-    const n = `Бонус ${i + 1}`;
+    const n = `Приз ${i + 1}`;
+    // weight = drop chance relative to the other prizes; campaigns saved before weights existed get 1
+    const weight = b.weight == null || b.weight === '' ? 1 : Number(b.weight);
+    if (!Number.isInteger(weight) || weight < 1 || weight > 1000) errors.push(`${n}: вес — целое число от 1 до 1000`);
     const code = typeof b.code === 'string' ? b.code.trim() : '';
     if (!CODE.test(code)) errors.push(`${n}: код — латиница, цифры, _ (до 30)`);
     // own link wins; otherwise the link is built from the project template
@@ -106,9 +109,10 @@ function validateCampaign(input, slug, projects = {}) {
     if (url === null) errors.push(`${n}: своя ссылка должна начинаться с http:// или https://`);
     const target = url || (template && CODE.test(code) ? buildUrl(template, code, utm) : '');
     if (!target && url !== null && !(project && !template)) errors.push(`${n}: выберите проект кампании или укажите свою ссылку`);
-    if (b.color && !COLOR.test(b.color)) errors.push(`${n}: цвет лутбокса в формате #rrggbb`);
+    if (b.color && !COLOR.test(b.color)) errors.push(`${n}: цвет в формате #rrggbb`);
     return {
       code,
+      weight: Number.isInteger(weight) ? weight : 1,
       color: b.color || '',
       label: text(b, 'label', 40, `${n}: название`, { required: true }),
       note: text(b, 'note', 80, `${n}: описание`),
@@ -148,6 +152,14 @@ function validateCampaign(input, slug, projects = {}) {
     bonuses,
   };
   return { campaign, errors };
+}
+
+// Weighted draw of a prize index; rnd is injectable for tests.
+function drawPrize(bonuses, rnd = Math.random) {
+  const total = bonuses.reduce((s, b) => s + b.weight, 0);
+  let r = rnd() * total;
+  for (let i = 0; i < bonuses.length; i++) if ((r -= bonuses[i].weight) < 0) return i;
+  return bonuses.length - 1;
 }
 
 // Body and slug for a language copy: same bonuses, links, design and texts (to be translated by hand);
@@ -261,4 +273,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { LANG_DEFAULTS, languageCopy, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

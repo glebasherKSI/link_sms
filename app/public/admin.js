@@ -23,10 +23,10 @@ const IMAGES = [
 ];
 // mirror of LANG_DEFAULTS in lib.js: button texts that follow the campaign language
 const LANGS = {
-  ru: { name: 'русский', openText: 'Открыть', buttonText: 'Забрать бонус' },
-  en: { name: 'английский', openText: 'Open', buttonText: 'Claim bonus' },
-  pt: { name: 'португальский', openText: 'Abrir', buttonText: 'Resgatar bônus' },
-  de: { name: 'немецкий', openText: 'Öffnen', buttonText: 'Bonus holen' },
+  ru: { name: 'русский', openText: 'Открыть сундук', buttonText: 'Забрать бонус' },
+  en: { name: 'английский', openText: 'Open the chest', buttonText: 'Claim bonus' },
+  pt: { name: 'португальский', openText: 'Abrir o baú', buttonText: 'Resgatar bônus' },
+  de: { name: 'немецкий', openText: 'Truhe öffnen', buttonText: 'Bonus holen' },
 };
 const groupOf = (c) => c.group || c.slug;
 let campaigns = [];
@@ -78,7 +78,7 @@ function copyButton(text) {
 
 function addBonus(b = {}) {
   const node = $('#bonusTpl').content.firstElementChild.cloneNode(true);
-  for (const f of ['code', 'label', 'note', 'url', 'color']) if (b[f] != null) $(`[data-f="${f}"]`, node).value = b[f];
+  for (const f of ['code', 'label', 'note', 'url', 'color', 'weight']) if (b[f] != null) $(`[data-f="${f}"]`, node).value = b[f];
   const color = $('[data-f="color"]', node);
   const picker = $('[data-picker]', node);
   // same default order as the landing (landing.js PALETTE), so "auto" shows the colour it will get
@@ -100,9 +100,17 @@ function addBonus(b = {}) {
   renumber();
 }
 
+// numbering and the drop chance of every prize, recomputed whenever a weight or the prize list changes
 function renumber() {
-  $$('#bonuses .bonus .n').forEach((n, i) => { n.textContent = `Лутбокс ${i + 1}`; });
+  const rows = $$('#bonuses .bonus');
+  const weights = rows.map((n) => Math.max(0, Number($('[data-f="weight"]', n).value) || 0));
+  const total = weights.reduce((s, w) => s + w, 0);
+  rows.forEach((n, i) => {
+    $('.n', n).textContent = `Приз ${i + 1}`;
+    $('[data-chance]', n).textContent = total ? `шанс ${Math.round((weights[i] / total) * 100)}%` : 'шанс —';
+  });
 }
+form.addEventListener('input', (ev) => { if (ev.target.matches('[data-f="weight"]')) renumber(); });
 
 // Live link under each bonus: own link if set, otherwise built by the server from the project template.
 let previewTimer;
@@ -209,6 +217,7 @@ function collect() {
       code: $('[data-f="code"]', n).value,
       label: $('[data-f="label"]', n).value,
       note: $('[data-f="note"]', n).value,
+      weight: Number($('[data-f="weight"]', n).value),
       url: $('[data-f="url"]', n).value,
       color: $('[data-f="color"]', n).value.trim(),
       image: imageValue(n, 'image'),
@@ -363,19 +372,19 @@ async function loadStats() {
   body.replaceChildren(
     el('div', { className: 'kpis' },
       kpi('Переходы из рассылки', fmt(s.totals.landing), 'открыли лендинг'),
-      kpi('Выбрали бонус', fmt(s.totals.bonus), 'перешли на проект'),
-      kpi('Конверсия', pct(s.totals.conversion), 'выбор / переходы'),
-      kpi('Лучший бонус', s.bonuses[0]?.count ? s.bonuses[0].name : '—', s.bonuses[0]?.count ? `${fmt(s.bonuses[0].count)} выборов` : 'пока нет выборов')),
+      kpi('Забрали бонус', fmt(s.totals.bonus), 'нажали «Забрать бонус» и перешли на проект'),
+      kpi('Конверсия', pct(s.totals.conversion), 'забрали / открыли лендинг'),
+      kpi('Чаще всего забирают', s.bonuses[0]?.count ? s.bonuses[0].name : '—', s.bonuses[0]?.count ? `${fmt(s.bonuses[0].count)} раз` : 'пока никто')),
     el('section', { className: 'card' },
       el('h3', { textContent: 'По дням' }),
       el('div', { className: 'legend' },
         el('span', {}, el('i', { style: 'background:var(--s1)' }), 'Переходы из рассылки'),
-        el('span', {}, el('i', { style: 'background:var(--s2)' }), 'Выбрали бонус')),
+        el('span', {}, el('i', { style: 'background:var(--s2)' }), 'Забрали бонус')),
       lineChart(s.daily)),
     el('div', { className: 'cols' },
       barCard('Страны', s.countries.map((c) => ({ ...c, name: c.code ? regionName.of(c.code) : c.name })), s.totals.landing),
       barCard('Устройства (ОС)', s.os, s.totals.landing),
-      barCard('Выбор бонусов', s.bonuses, s.totals.bonus)),
+      barCard('Забранные призы', s.bonuses, s.totals.bonus)),
   );
 }
 

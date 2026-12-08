@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стили сундука</title>
+<style>
+  html, body { min-height: 100%; }
+  body { background-attachment: fixed !important; margin: 0; font: 15px/1.4 system-ui, sans-serif; color: #f4f2ff; background: radial-gradient(600px 400px at 20% 0, #8b5cf633, transparent), #0d0b1a; }
+  h1 { font-size: 20px; text-align: center; margin: 18px 0 4px; } p { text-align: center; color: #a9a3c7; margin: 0 0 12px; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; padding: 12px; max-width: 900px; margin: 0 auto; }
+  .tile { --c: #8b5cf6; display: grid; justify-items: center; gap: 8px; padding: 16px 10px; border-radius: 20px; border: 1px solid #ffffff1a; background: #ffffff0d; cursor: pointer; color: inherit; font: inherit; }
+  .tile b { font-size: 15px; } .tile small { color: #a9a3c7; }
+  .case { position: relative; width: 140px; aspect-ratio: 1; display: grid; place-items: center; animation: bob 3s ease-in-out infinite; }
+  .case::before { content: ''; position: absolute; inset: 12%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 70%, transparent), transparent); filter: blur(6px); }
+  .case svg { position: relative; width: 100%; overflow: visible; filter: drop-shadow(0 10px 12px #000a); }
+  .case .beam { opacity: 0; transition: opacity .5s .1s; }
+  .case .lid { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .6s cubic-bezier(.3, 1.4, .5, 1), opacity .6s; }
+  .case .spark path { transform-box: fill-box; transform-origin: center; animation: twinkle 2.4s ease-in-out infinite; }
+  .case .spark path:nth-child(2) { animation-delay: -.6s; } .case .spark path:nth-child(3) { animation-delay: -1.2s; } .case .spark path:nth-child(4) { animation-delay: -1.8s; }
+  .open .lid { transform: translateY(-120%) rotate(-14deg); opacity: 0; } .open .beam { opacity: 1; }
+  @keyframes twinkle { 0%, 100% { scale: .2; opacity: 0; } 50% { scale: 1; opacity: 1; } }
+  @keyframes bob { 50% { translate: 0 -5px; } }
+</style>
+</head>
+<body>
+<h1>Стили сундука</h1>
+<p>Нажмите на сундук, чтобы открыть / закрыть. Цвет берётся из акцента кампании.</p>
+<div class="grid" id="grid"></div>
+<script src="chests.js"></script>
+<script>
+  const NAMES = { treasure: ['Сокровищница', 'дерево, золото, камень'], neon: ['Неон-кейс', 'тёмный, светящиеся грани'], gift: ['Подарок', 'коробка с золотым бантом'] };
+  const COLORS = ['#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b'];
+  for (const [key, [name, desc]] of Object.entries(NAMES)) for (const c of [COLORS[0], COLORS[Object.keys(NAMES).indexOf(key) + 1]]) {
+    const tile = document.createElement('button');
+    tile.className = 'tile';
+    tile.style.setProperty('--c', c);
+    tile.innerHTML = `<div class="case">${CHESTS[key](key + c.slice(1))}</div><b>${name}</b><small>${desc}</small>`;
+    tile.onclick = () => tile.firstChild.classList.toggle('open');
+    document.getElementById('grid').append(tile);
+  }
+</script>
+</body>
+</html>

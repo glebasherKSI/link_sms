@@ -3,48 +3,56 @@ import { create as createConfetti } from '/static/vendor/confetti.module.mjs';
 // no worker: the page CSP does not allow blob: workers
 const confetti = createConfetti(null, { resize: true, useWorker: false, disableForReducedMotion: true });
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+document.documentElement.classList.toggle('rm', reducedMotion);
 
 const slug = location.pathname.split('/')[2];
 const KEY = `bonus:${slug}`;
 const app = document.getElementById('app');
-// default lootbox colours, in order; a bonus colour from the admin wins
+// default prize colours, in order; a colour from the admin wins
 const PALETTE = ['#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899', '#22c55e', '#3b82f6'];
 
 // Interface texts per campaign language; campaign texts themselves come from the admin.
 const I18N = {
   ru: {
-    offer: 'Персональное предложение', choose: 'Выберите свой бонус', yours: 'Ваш бонус', open: 'Открыть', claim: 'Забрать бонус',
-    how: 'Как получить бонус', step1: 'Выберите лутбокс с бонусом, который нравится', step2: 'Откройте его — промокод появится сразу',
-    step3: 'Перейдите на сайт и активируйте бонус', terms: 'Условия акции', foot: '18+ · Играйте ответственно', opening: 'Открываем…',
-    code: 'Промокод', copy: 'копировать', copied: 'скопировано ✓', reserved: 'Бонус закреплён за вами', unavailable: 'Акция недоступна',
+    offer: 'Персональное предложение', openChest: 'Открыть сундук', mayDrop: 'Что может выпасть', youGot: 'Вам выпало', yours: 'Ваш бонус',
+    claim: 'Забрать бонус', how: 'Как получить бонус', step1: 'Нажмите «Открыть сундук» — бонус выпадет случайно',
+    step2: 'Скопируйте промокод, он закреплён за вами', step3: 'Перейдите на сайт и активируйте бонус', terms: 'Условия акции и шансы',
+    foot: '18+ · Играйте ответственно', opening: 'Открываем…', code: 'Промокод', copy: 'копировать', copied: 'скопировано ✓',
+    reserved: 'Бонус закреплён за вами', unavailable: 'Акция недоступна', error: 'Не получилось открыть, попробуйте ещё раз',
   },
   en: {
-    offer: 'Personal offer', choose: 'Choose your bonus', yours: 'Your bonus', open: 'Open', claim: 'Claim bonus',
-    how: 'How to get your bonus', step1: 'Pick the lootbox with the bonus you like', step2: 'Open it — your promo code appears instantly',
-    step3: 'Go to the site and activate your bonus', terms: 'Terms and conditions', foot: '18+ · Play responsibly', opening: 'Opening…',
-    code: 'Promo code', copy: 'copy', copied: 'copied ✓', reserved: 'This bonus is reserved for you', unavailable: 'This offer is not available',
+    offer: 'Personal offer', openChest: 'Open the chest', mayDrop: 'What you can win', youGot: 'You got', yours: 'Your bonus',
+    claim: 'Claim bonus', how: 'How to get your bonus', step1: 'Tap “Open the chest” — your bonus is drawn at random',
+    step2: 'Copy your promo code — it’s reserved for you', step3: 'Go to the site and activate your bonus', terms: 'Terms and odds',
+    foot: '18+ · Play responsibly', opening: 'Opening…', code: 'Promo code', copy: 'copy', copied: 'copied ✓',
+    reserved: 'This bonus is reserved for you', unavailable: 'This offer is not available', error: 'Couldn’t open the chest, please try again',
   },
   pt: {
-    offer: 'Oferta exclusiva', choose: 'Escolha seu bônus', yours: 'Seu bônus', open: 'Abrir', claim: 'Resgatar bônus',
-    how: 'Como receber seu bônus', step1: 'Escolha a caixa com o bônus que você preferir', step2: 'Abra — o código promocional aparece na hora',
-    step3: 'Acesse o site e ative seu bônus', terms: 'Termos e condições', foot: '18+ · Jogue com responsabilidade', opening: 'Abrindo…',
-    code: 'Código promocional', copy: 'copiar', copied: 'copiado ✓', reserved: 'Este bônus está reservado para você', unavailable: 'Oferta indisponível',
+    offer: 'Oferta exclusiva', openChest: 'Abrir o baú', mayDrop: 'O que pode sair', youGot: 'Você ganhou', yours: 'Seu bônus',
+    claim: 'Resgatar bônus', how: 'Como receber seu bônus', step1: 'Toque em “Abrir o baú” — o bônus é sorteado',
+    step2: 'Copie o código promocional — ele é reservado para você', step3: 'Acesse o site e ative seu bônus', terms: 'Termos e chances',
+    foot: '18+ · Jogue com responsabilidade', opening: 'Abrindo…', code: 'Código promocional', copy: 'copiar', copied: 'copiado ✓',
+    reserved: 'Este bônus está reservado para você', unavailable: 'Oferta indisponível', error: 'Não foi possível abrir, tente novamente',
   },
   de: {
-    offer: 'Persönliches Angebot', choose: 'Wähle deinen Bonus', yours: 'Dein Bonus', open: 'Öffnen', claim: 'Bonus holen',
-    how: 'So erhältst du deinen Bonus', step1: 'Wähle die Lootbox mit dem Bonus, der dir gefällt', step2: 'Öffne sie – dein Promocode erscheint sofort',
-    step3: 'Gehe auf die Website und aktiviere deinen Bonus', terms: 'Teilnahmebedingungen', foot: '18+ · Spiele verantwortungsbewusst', opening: 'Wird geöffnet…',
-    code: 'Promocode', copy: 'kopieren', copied: 'kopiert ✓', reserved: 'Dieser Bonus ist für dich reserviert', unavailable: 'Dieses Angebot ist nicht verfügbar',
+    offer: 'Persönliches Angebot', openChest: 'Truhe öffnen', mayDrop: 'Das kannst du gewinnen', youGot: 'Du hast gewonnen', yours: 'Dein Bonus',
+    claim: 'Bonus holen', how: 'So erhältst du deinen Bonus', step1: 'Tippe auf „Truhe öffnen“ – dein Bonus wird zufällig gezogen',
+    step2: 'Kopiere deinen Promocode – er ist für dich reserviert', step3: 'Gehe auf die Website und aktiviere deinen Bonus', terms: 'Bedingungen und Chancen',
+    foot: '18+ · Spiele verantwortungsbewusst', opening: 'Wird geöffnet…', code: 'Promocode', copy: 'kopieren', copied: 'kopiert ✓',
+    reserved: 'Dieser Bonus ist für dich reserviert', unavailable: 'Dieses Angebot ist nicht verfügbar', error: 'Öffnen fehlgeschlagen, bitte versuche es erneut',
   },
 };
 // before the campaign is loaded (e.g. "not available") the phone language is the best guess
 let t = I18N[(navigator.language || '').slice(0, 2)] || I18N.en;
+// button texts saved before the single chest: they say just "Open", the chest wording replaces them
+const OLD_OPEN = ['Открыть', 'Open', 'Abrir', 'Öffnen'];
 
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...kids.filter((k) => k != null && k !== ''));
   return e;
 }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Pass mailing params (recipient, campaign) on, without overriding ones the link already has, e.g. the bonus code.
 function goUrl(b) {
@@ -74,23 +82,60 @@ const iconFor = (b) => b.image || ICONS[
     : /%|депоз|deposit|depósito/i.test(b.label) ? 'percent'
       : /кэшб|кешб|cash|reembolso|€|\$|₽|руб|eur|usd|деньг|бал/i.test(b.label) ? 'coins' : 'gift'];
 
-// Loot case artwork, static markup; the colour comes from the --c CSS variable of the parent.
-const caseSvg = (id) => `<svg viewBox="0 0 120 110" aria-hidden="true"><defs>
-  <linearGradient id="cb${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:color-mix(in srgb,var(--c) 80%,#fff)"/><stop offset="1" style="stop-color:color-mix(in srgb,var(--c) 45%,#000)"/></linearGradient>
-  <linearGradient id="cl${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:color-mix(in srgb,var(--c) 55%,#fff)"/><stop offset="1" style="stop-color:color-mix(in srgb,var(--c) 85%,#000)"/></linearGradient></defs>
-  <rect x="14" y="48" width="92" height="56" rx="11" fill="url(#cb${id})"/>
-  <rect x="22" y="56" width="76" height="40" rx="8" fill="#0000002e" stroke="#ffffff38"/>
-  <circle cx="22" cy="97" r="2.4" fill="#ffffff80"/><circle cx="98" cy="97" r="2.4" fill="#ffffff80"/>
-  <rect x="14" y="45.5" width="92" height="5" rx="2.5" fill="#fff" style="filter:drop-shadow(0 0 5px var(--c)) drop-shadow(0 0 2px #fff)"/>
-  <g class="lid"><rect x="9" y="25" width="102" height="24" rx="10" fill="url(#cl${id})"/>
-    <rect x="18" y="29.5" width="84" height="4" rx="2" fill="#ffffff66"/>
-    <rect x="45" y="15" width="30" height="13" rx="6" fill="none" style="stroke:color-mix(in srgb,var(--c) 40%,#fff)" stroke-width="4.5"/></g></svg>`;
+// ---- "Treasure" chest from design/chests.js: .lid flies off, .beam shines out, .spark twinkles; colour via --c ----
+const mix = (p, w) => `color-mix(in srgb,var(--c) ${p}%,${w})`;
+const stop = (o, color, op = 1) => `<stop offset="${o}" style="stop-color:${color};stop-opacity:${op}"/>`;
+const star = (x, y, r) => `<path d="M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z"/>`;
+const chestSvg = (id) => `<svg viewBox="0 0 160 150" aria-hidden="true"><defs>
+  <linearGradient id="b${id}" x1="0" y1="0" x2="0" y2="1">${stop(0, mix(75, '#fff'))}${stop(1, mix(45, '#000'))}</linearGradient>
+  <linearGradient id="l${id}" x1="0" y1="0" x2="0" y2="1">${stop(0, mix(55, '#fff'))}${stop(1, mix(70, '#000'))}</linearGradient>
+  <linearGradient id="g${id}" x1="0" y1="0" x2="0" y2="1">${stop(0, '#fff4b8')}${stop(0.45, '#ffc928')}${stop(1, '#b97a00')}</linearGradient>
+  <linearGradient id="gm${id}" x1="0" y1="0" x2="1" y2="1">${stop(0, '#fff')}${stop(0.35, mix(60, '#fff'))}${stop(1, mix(60, '#000'))}</linearGradient>
+  <linearGradient id="bm${id}" x1="0" y1="1" x2="0" y2="0">${stop(0, mix(40, '#fff'), 0.95)}${stop(1, 'var(--c)', 0)}</linearGradient>
+  <clipPath id="lc${id}"><path d="M18 72V54C18 28 142 28 142 54V72Z"/></clipPath></defs>
+  <ellipse cx="80" cy="140" rx="60" ry="7" fill="#000" opacity=".45"/>
+  <path class="beam" d="M26 76L-8 -40H168L134 76Z" fill="url(#bm${id})"/>
+  <rect x="20" y="74" width="120" height="58" rx="6" fill="url(#b${id})"/>
+  <path d="M20 93H140M20 112H140" stroke="#00000055" stroke-width="1.5"/>
+  <rect x="30" y="74" width="12" height="58" fill="url(#g${id})"/><rect x="118" y="74" width="12" height="58" fill="url(#g${id})"/>
+  <g fill="#7a4a00"><circle cx="36" cy="84" r="1.8"/><circle cx="36" cy="122" r="1.8"/><circle cx="124" cy="84" r="1.8"/><circle cx="124" cy="122" r="1.8"/></g>
+  <rect x="15" y="127" width="130" height="9" rx="3" fill="url(#g${id})" stroke="#8a5a00"/>
+  <rect x="20" y="71.5" width="120" height="3.5" rx="1.75" fill="#fff" style="filter:drop-shadow(0 0 6px var(--c)) drop-shadow(0 0 2px #fff)"/>
+  <g class="lid">
+    <path d="M18 72V54C18 28 142 28 142 54V72Z" fill="url(#l${id})"/>
+    <g clip-path="url(#lc${id})"><rect x="30" y="20" width="12" height="60" fill="url(#g${id})"/><rect x="118" y="20" width="12" height="60" fill="url(#g${id})"/></g>
+    <path d="M44 41C62 35 98 35 116 41" stroke="#ffffff66" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <rect x="15" y="63" width="130" height="9" rx="3" fill="url(#g${id})" stroke="#8a5a00"/>
+    <path d="M64 60H96V84Q96 97 80 104Q64 97 64 84Z" fill="url(#g${id})" stroke="#8a5a00" stroke-width="1.2"/>
+    <path d="M80 66L90 76L80 88L70 76Z" fill="url(#gm${id})" stroke="#ffffffaa"/>
+    <path d="M80 66L84 76L80 88" fill="#ffffff2e"/>
+    <circle cx="80" cy="94" r="2.6" fill="#5a3600"/><rect x="79" y="94" width="2" height="5" fill="#5a3600"/>
+  </g><g class="spark" fill="#fff">${star(18, 40, 6)}${star(146, 30, 5)}${star(150, 96, 4)}${star(10, 104, 3.5)}</g></svg>`;
 
-function caseArt(b, id) {
+function chestArt(id) {
   const art = el('div', { className: 'case' });
-  art.insertAdjacentHTML('beforeend', caseSvg(id));
-  art.append(el('img', { className: 'emblem', src: iconFor(b), alt: '' }));
+  art.insertAdjacentHTML('beforeend', chestSvg(id));
   return art;
+}
+
+// Reel filler is drawn with the prize weights; the cards right next to the winner are never rarer
+// than the winner, so the stop can't read as "the big prize was one card away" (no near-miss).
+const REEL_LEN = 40;
+const WIN_AT = 34;
+function drawLocal(bonuses) {
+  const total = bonuses.reduce((s, b) => s + b.weight, 0);
+  let r = Math.random() * total;
+  const i = bonuses.findIndex((b) => (r -= b.weight) < 0);
+  return i < 0 ? bonuses.length - 1 : i;
+}
+function reelItems(bonuses, win) {
+  const items = Array.from({ length: REEL_LEN }, () => drawLocal(bonuses));
+  const notRarer = bonuses.map((_, i) => i).filter((i) => i !== win && bonuses[i].weight >= bonuses[win].weight);
+  const safe = () => (notRarer.length ? notRarer[Math.floor(Math.random() * notRarer.length)] : win);
+  items[WIN_AT] = win;
+  items[WIN_AT - 1] = safe();
+  items[WIN_AT + 1] = safe();
+  return items;
 }
 
 fetch(`/api/public/${encodeURIComponent(slug)}`)
@@ -109,89 +154,120 @@ function render(c) {
     document.body.classList.add('has-image');
     document.body.style.backgroundImage = `url("${c.background}")`;
   }
-  const colorOf = (b, i) => b.color || PALETTE[i % PALETTE.length];
+  c.bonuses.forEach((b, i) => { b.color ||= PALETTE[i % PALETTE.length]; b.weight ||= 1; });
+  const total = c.bonuses.reduce((s, b) => s + b.weight, 0);
+  const chance = (b) => `${Math.round((b.weight / total) * 100)}%`;
 
-  const loots = c.bonuses.map((b, i) => {
-    const card = el('button', { className: 'loot', type: 'button' },
-      caseArt(b, `l${i}`),
-      el('span', { className: 'what' },
-        el('span', { className: 'label', textContent: b.label }),
-        b.note ? el('span', { className: 'note', textContent: b.note }) : null,
-        el('span', { className: 'go', textContent: c.openText || t.open })));
-    card.style.setProperty('--c', colorOf(b, i));
-    card.addEventListener('click', () => {
-      try { localStorage.setItem(KEY, b.code); } catch { /* private mode */ }
-      openCase(c, b, colorOf(b, i), true);
-    });
-    return card;
+  const open = el('button', { className: 'open', type: 'button', textContent: !c.openText || OLD_OPEN.includes(c.openText) ? t.openChest : c.openText });
+  const error = el('p', { className: 'error', hidden: true, textContent: t.error });
+  open.addEventListener('click', async () => {
+    open.disabled = true;
+    error.hidden = true;
+    try {
+      // the server draws and remembers the prize for this recipient; r comes from the mailing link
+      const r = new URLSearchParams(location.search).get('r');
+      const res = await fetch(`/api/public/${encodeURIComponent(slug)}/open${r ? `?r=${encodeURIComponent(r)}` : ''}`, { method: 'POST' });
+      if (!res.ok) throw new Error(String(res.status));
+      const { index } = await res.json();
+      if (!c.bonuses[index]) throw new Error('bad index');
+      try { localStorage.setItem(KEY, c.bonuses[index].code); } catch { /* private mode */ }
+      openChest(c, index, true);
+    } catch {
+      error.hidden = false;
+      open.disabled = false;
+    }
   });
 
+  const chest = el('section', { className: 'chest' },
+    el('div', { className: 'rays' }),
+    chestArt('main'),
+    el('div', { className: 'odds-title', textContent: t.mayDrop }),
+    el('div', { className: 'odds' }, ...c.bonuses.map((b) => {
+      const chip = el('span', { className: 'chip' }, el('img', { src: iconFor(b), alt: '' }), b.label);
+      chip.style.setProperty('--pc', b.color);
+      return chip;
+    })),
+    open, error);
+
   const step = (n, text) => el('div', { className: 'step' }, el('b', { textContent: String(n) }), el('span', { textContent: text }));
-  app.replaceChildren(...[
+  app.replaceChildren(
     el('div', { className: 'top' },
       c.logo ? el('img', { className: 'logo', src: c.logo, alt: '' }) : el('span'),
       el('span', { className: 'pill' }, el('span', { className: 'dot' }), t.offer)),
     el('header', { className: 'hero' },
       el('h1', { textContent: c.title }),
       c.subtitle ? el('p', { className: 'sub', textContent: c.subtitle }) : null),
-    el('div', { className: 'section-title', textContent: loots.length > 1 ? t.choose : t.yours }),
-    el('section', { className: 'loots' }, ...loots),
-    el('section', { className: 'steps' },
-      el('h2', { textContent: t.how }),
-      step(1, t.step1),
-      step(2, t.step2),
-      step(3, t.step3)),
-    c.terms ? el('details', { className: 'info' }, el('summary', { textContent: t.terms }), el('p', { textContent: c.terms })) : null,
-    el('p', { className: 'foot', textContent: t.foot }),
-  ].filter(Boolean));
+    chest,
+    el('section', { className: 'steps' }, el('h2', { textContent: t.how }), step(1, t.step1), step(2, t.step2), step(3, t.step3)),
+    el('details', { className: 'info' }, el('summary', { textContent: t.terms }),
+      c.terms ? el('p', { textContent: c.terms }) : null,
+      el('table', {}, ...c.bonuses.map((b) => el('tr', {}, el('td', { textContent: b.label }), el('td', { textContent: chance(b) }))))),
+    el('p', { className: 'foot', textContent: t.foot }));
 
-  // a bonus already chosen on this device is shown again instead of offering a second choice
+  // shown again right away on a return visit from the same device
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch { /* private mode */ }
   const i = c.bonuses.findIndex((b) => b.code === saved);
-  if (i >= 0) openCase(c, c.bonuses[i], colorOf(c.bonuses[i], i), false);
+  if (i >= 0) openChest(c, i, false);
 }
 
-function openCase(c, b, color, animate) {
+async function openChest(c, win, animate) {
+  const b = c.bonuses[win];
   document.body.style.overflow = 'hidden';
-  const art = caseArt(b, 'big');
-  const prize = el('img', { className: 'prize', src: iconFor(b), alt: '' });
-  const big = el('div', { className: 'big' }, el('div', { className: 'rays' }), art, prize);
   const status = el('div', { className: 'status', textContent: t.opening });
+  const strip = el('div', { className: 'strip' }, ...reelItems(c.bonuses, win).map((i, n) => {
+    const p = c.bonuses[i];
+    const card = el('div', { className: n === WIN_AT ? 'card win' : 'card' }, el('img', { src: iconFor(p), alt: '' }), el('span', { textContent: p.label }));
+    card.style.setProperty('--pc', p.color);
+    return card;
+  }));
+  const reel = el('div', { className: 'reel', ariaHidden: 'true' }, strip, el('div', { className: 'marker' }));
+  const wrap = el('div', { className: 'wrap' }, status, chestArt('stage'), reel);
+  const stage = el('div', { className: 'stage', role: 'dialog', ariaModal: 'true', ariaLabel: t.yours }, el('div', { className: 'flash' }), wrap);
+  stage.style.setProperty('--c', c.accent);
+  document.body.append(stage);
 
+  if (animate) {
+    const cs = getComputedStyle(reel);
+    const card = parseFloat(cs.getPropertyValue('--card'));
+    const pitch = card + parseFloat(cs.getPropertyValue('--gap'));
+    const at = (i) => `translateX(${-(i * pitch + card / 2)}px)`; // card i centred under the marker
+    strip.style.transform = at(reducedMotion ? WIN_AT : 2);
+
+    if (!reducedMotion) { stage.classList.add('shaking'); await wait(700); }
+    stage.classList.add('opened');
+    navigator.vibrate?.(20);
+    await wait(reducedMotion ? 150 : 350);
+    stage.classList.add('rolling');
+    status.textContent = '';
+    if (!reducedMotion) {
+      // one smooth deceleration landing dead-centre on the winner: no overshoot, no crawl past a neighbour
+      await strip.animate([{ transform: at(2) }, { transform: at(WIN_AT) }],
+        { duration: 4800, easing: 'cubic-bezier(.12,.72,.16,1)', fill: 'forwards' }).finished;
+    }
+    stage.classList.add('landed');
+    navigator.vibrate?.(40);
+    await wait(reducedMotion ? 500 : 900);
+  }
+  showResult(c, stage, wrap, b, animate);
+}
+
+function showResult(c, stage, wrap, b, animate) {
+  stage.classList.add('result');
+  stage.style.setProperty('--c', b.color);
   const code = el('button', { className: 'code', type: 'button' }, el('small', { textContent: t.code }), el('b', { textContent: b.code }), el('small', { textContent: t.copy }));
   code.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(b.code); code.lastChild.textContent = t.copied; } catch { /* clipboard blocked */ }
   });
   const cta = el('a', { className: 'cta', href: goUrl(b), textContent: c.buttonText || t.claim });
-  const reveal = el('div', { className: 'reveal' },
-    el('span', { className: 'kicker', textContent: t.yours }),
-    el('strong', { textContent: b.label }),
-    b.note ? el('span', { className: 'note', textContent: b.note }) : null,
-    code, cta,
-    el('span', { className: 'fine', textContent: t.reserved }));
-
-  const stage = el('div', { className: 'stagebox', role: 'dialog', ariaModal: 'true', ariaLabel: t.yours },
-    el('div', { className: 'flash' }),
-    el('div', { className: 'wrap' }, big, status, reveal));
-  stage.style.setProperty('--c', color);
-  document.body.append(stage);
-
-  const open = () => {
-    stage.classList.remove('shaking');
-    stage.classList.add('opened');
-    status.hidden = true;
-    if (animate) {
-      const colors = [color, '#ffffff', c.accent];
-      confetti({ particleCount: 110, spread: 80, startVelocity: 42, origin: { y: 0.38 }, colors });
-      navigator.vibrate?.(30);
-    }
-    setTimeout(() => { stage.classList.add('revealed'); cta.focus({ preventScroll: true }); }, animate ? 850 : 0);
-  };
-  if (animate && !reducedMotion) {
-    stage.classList.add('shaking');
-    setTimeout(open, 1400);
-  } else {
-    open();
-  }
+  wrap.append(
+    el('div', { className: 'prize' }, el('img', { src: iconFor(b), alt: '' })),
+    el('div', { className: 'reveal' },
+      el('span', { className: 'kicker', textContent: animate ? t.youGot : t.yours }),
+      el('strong', { textContent: b.label }),
+      b.note ? el('span', { className: 'note', textContent: b.note }) : null,
+      code, cta,
+      el('span', { className: 'fine', textContent: t.reserved })));
+  cta.focus({ preventScroll: true });
+  if (animate) confetti({ particleCount: 120, spread: 80, startVelocity: 42, origin: { y: 0.3 }, colors: [b.color, '#ffffff', '#ffc928'] });
 }

@@ -2,7 +2,20 @@
 // node test.js
 const test = require('node:test');
 const assert = require('node:assert');
-const { validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy } = require('./lib');
+const { validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize } = require('./lib');
+
+test('prize draw follows weights; every rnd value maps to a prize', () => {
+  const b = [{ weight: 1 }, { weight: 3 }];
+  assert.strictEqual(drawPrize(b, () => 0), 0);
+  assert.strictEqual(drawPrize(b, () => 0.24), 0);
+  assert.strictEqual(drawPrize(b, () => 0.26), 1);
+  assert.strictEqual(drawPrize(b, () => 0.999999), 1);
+  let seed = 1;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const hits = [0, 0];
+  for (let i = 0; i < 20000; i++) hits[drawPrize(b, rnd)]++;
+  assert.ok(Math.abs(hits[1] / 20000 - 0.75) < 0.02, `share ${hits[1] / 20000}`);
+});
 
 test('analytics: bots excluded, daily buckets, conversion, breakdowns', () => {
   const v = (date, country, ua, bot = false) => ({ date, potentialBot: bot, userAgent: ua, visitLocation: country ? { countryCode: 'PL', countryName: country } : null });
@@ -84,14 +97,14 @@ test('valid campaign passes with defaults', () => {
   const { campaign, errors } = validateCampaign(ok(), 'spring-de');
   assert.deepStrictEqual(errors, []);
   assert.strictEqual(campaign.buttonText, 'Забрать бонус');
-  assert.strictEqual(campaign.openText, 'Открыть');
+  assert.strictEqual(campaign.openText, 'Открыть сундук');
   assert.strictEqual(campaign.bonuses[0].note, 'в слотах недели');
 });
 
 test('language: default ru, button texts follow the language, unknown language rejected', () => {
   assert.strictEqual(validateCampaign(ok(), 'spring').campaign.lang, 'ru');
   const de = validateCampaign({ ...ok(), lang: 'de' }, 'spring-de').campaign;
-  assert.deepStrictEqual([de.openText, de.buttonText], ['Öffnen', 'Bonus holen']);
+  assert.deepStrictEqual([de.openText, de.buttonText], ['Truhe öffnen', 'Bonus holen']);
   assert.ok(validateCampaign({ ...ok(), lang: 'lv' }, 'spring').errors.some((e) => e.startsWith('Язык')));
 });
 
@@ -100,7 +113,7 @@ test('language copy: slug from the group, everything copied, default buttons tra
   src.bonuses[0].shortUrl = 'https://x/b';
   const { slug, body } = languageCopy(src, 'en');
   assert.strictEqual(slug, 'rox-dec-en');
-  assert.deepStrictEqual([body.lang, body.group, body.openText, body.buttonText], ['en', 'rox-dec', 'Open', 'Claim bonus']);
+  assert.deepStrictEqual([body.lang, body.group, body.openText, body.buttonText], ['en', 'rox-dec', 'Open the chest', 'Claim bonus']);
   assert.strictEqual(body.title, src.title);
   assert.ok(!('shortUrl' in body) && !('visits' in body) && !('shortUrl' in body.bonuses[0]));
   assert.deepStrictEqual(validateCampaign(body, slug).errors, []);
@@ -113,7 +126,10 @@ test('old wheel campaigns still validate: unknown fields are dropped', () => {
   const c = { ...ok(), mechanic: 'wheel', theme: 'winter', labelFont: 'heavy', bonuses: ok().bonuses.map((b) => ({ ...b, weight: 3 })) };
   const { campaign, errors } = validateCampaign(c, 'spring-de');
   assert.deepStrictEqual(errors, []);
-  assert.ok(!('mechanic' in campaign) && !('theme' in campaign) && !('weight' in campaign.bonuses[0]));
+  assert.ok(!('mechanic' in campaign) && !('theme' in campaign));
+  assert.strictEqual(campaign.bonuses[0].weight, 3);
+  // saved before weights existed: every prize gets weight 1
+  assert.strictEqual(validateCampaign(ok(), 'spring').campaign.bonuses[1].weight, 1);
 });
 
 test('bonus slug is lowercase with dashes', () => {
@@ -125,9 +141,11 @@ test('rejects unsafe or broken input', () => {
     [(c) => { c.bonuses[0].url = 'javascript:alert(1)'; }, 'http://'],
     [(c) => { c.background = 'data:image/svg+xml;base64,PHN2Zz4='; }, 'Фон'],
     [(c) => { c.bonuses[1].code = 'fs100'; }, 'уникальны'],
-    [(c) => { c.bonuses = []; }, 'от 1 до 6'],
-    [(c) => { c.bonuses = Array.from({ length: 7 }, (_, i) => ({ code: `C${i}`, label: 'x', url: 'https://x.example/' })); }, 'от 1 до 6'],
-    [(c) => { c.bonuses[0].color = 'red'; }, 'цвет лутбокса'],
+    [(c) => { c.bonuses.pop(); }, 'от 2 до 6'],
+    [(c) => { c.bonuses = Array.from({ length: 7 }, (_, i) => ({ code: `C${i}`, label: 'x', url: 'https://x.example/' })); }, 'от 2 до 6'],
+    [(c) => { c.bonuses[0].color = 'red'; }, 'цвет в формате'],
+    [(c) => { c.bonuses[0].weight = 0; }, 'вес'],
+    [(c) => { c.bonuses[0].weight = 2.5; }, 'вес'],
     [(c) => { c.accent = 'red;}'; }, 'accent'],
   ];
   for (const [mutate, expected] of cases) {

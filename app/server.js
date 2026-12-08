@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {
-  LANG_DEFAULTS, languageCopy, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
+  LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 
 const {
@@ -33,6 +33,8 @@ const load = (name) => {
 };
 const campaigns = load('campaigns.json');
 const projects = load('projects.json');
+// shortcut: one JSON map "campaign:recipient" -> prize code, rewritten on every new draw; move to a DB past ~100k opens
+const draws = load('draws.json');
 function persist(name = 'campaigns.json', data = campaigns) {
   const f = path.join(DATA_DIR, name);
   fs.writeFileSync(f + '.tmp', JSON.stringify(data));
@@ -172,6 +174,33 @@ const server = http.createServer(async (req, res) => {
         // the bonus click goes through Shlink so it is counted; direct URL only when Shlink is off
         bonuses: c.bonuses.map(({ url: u, target: t, shortUrl: s, ...b }) => ({ ...b, go: s || t || u })),
       });
+    }
+
+    // The chest is drawn here, not in the browser, and the prize is kept for the recipient:
+    // the mailing's r parameter when present, otherwise a cookie, so a reload never re-rolls.
+    m = pathname.match(/^\/api\/public\/([a-z0-9-]+)\/open$/);
+    if (m && req.method === 'POST') {
+      const c = campaigns[m[1]];
+      if (!c || !c.active) return send(res, 404, { error: 'not found' });
+      const r = new URL(req.url, 'http://x').searchParams.get('r');
+      let who = r && /^[\w.-]{1,128}$/.test(r) ? `r:${r}` : null;
+      if (!who) {
+        let id = (req.headers.cookie || '').match(/(?:^|;\s*)lb=([\w-]{36})/)?.[1];
+        if (!id) {
+          id = crypto.randomUUID();
+          const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+          res.setHeader('Set-Cookie', `lb=${id}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${secure}`);
+        }
+        who = `c:${id}`;
+      }
+      const key = `${c.slug}:${who}`;
+      let index = c.bonuses.findIndex((b) => b.code === draws[key]);
+      if (index < 0) { // first open, or the prize was removed from the campaign since
+        index = drawPrize(c.bonuses);
+        draws[key] = c.bonuses[index].code;
+        persist('draws.json', draws);
+      }
+      return send(res, 200, { index });
     }
 
     // live preview of bonus links while the campaign form is being edited

@@ -108,7 +108,8 @@
   .bonus-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .bonus-head .n { font-weight: 700; }
   .bonus-head .grow { flex: 1; }
-  .bonus-grid { display: grid; grid-template-columns: 140px 1fr 1fr 150px; gap: 12px; }
+  .bonus-grid { display: grid; grid-template-columns: 130px 1fr 1fr 110px 150px; gap: 12px; }
+  [data-chance] { color: var(--primary); font-weight: 700; }
   .color-pair { display: flex; gap: 6px; }
   .target { margin-top: 10px; display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: #f1f5ff; min-width: 0; }
   .target b { flex: none; color: var(--muted); font-weight: 600; }
@@ -277,7 +278,7 @@
             <div class="grid">
               <label class="span-all">Заголовок<input name="title" required maxlength="100"></label>
               <label class="span-all">Подзаголовок<input name="subtitle" maxlength="300"></label>
-              <label>Кнопка на лутбоксе<input name="openText" maxlength="30" placeholder="Открыть"></label>
+              <label>Кнопка открытия сундука<input name="openText" maxlength="30" placeholder="Открыть сундук"></label>
               <label>Кнопка перехода<input name="buttonText" maxlength="40" placeholder="Забрать бонус"></label>
               <label class="span-all">Условия акции<textarea name="terms" maxlength="2000"></textarea></label>
             </div>
@@ -293,9 +294,9 @@
           </section>
 
           <section class="card">
-            <h2>Лутбоксы <small>от 1 до 6; на каждом виден его бонус, человек выбирает сам</small></h2>
+            <h2>Призы сундука <small>от 2 до 6; выпадает один, случайно по весам. Шанс = вес / сумма весов, он показывается в условиях на лендинге</small></h2>
             <div id="bonuses"></div>
-            <button class="btn" type="button" id="addBonus">+ Лутбокс</button>
+            <button class="btn" type="button" id="addBonus">+ Приз</button>
           </section>
 
           <div class="savebar">
@@ -333,8 +334,9 @@
       <label>Промокод<input data-f="code" placeholder="GIFT11" autocomplete="off"></label>
       <label>Бонус (крупно)<input data-f="label" maxlength="40" placeholder="100 фриспинов"></label>
       <label>Описание (мелко)<input data-f="note" maxlength="80" placeholder="в слоте Book of Dead"></label>
-      <div class="field">Цвет лутбокса
-        <span class="color-pair"><input data-picker type="color" value="#8b5cf6" aria-label="Выбрать цвет"><input data-f="color" placeholder="авто" aria-label="Цвет лутбокса"></span>
+      <label>Вес · <span data-chance>шанс —</span><input data-f="weight" type="number" min="1" max="1000" step="1" value="1"></label>
+      <div class="field">Цвет приза
+        <span class="color-pair"><input data-picker type="color" value="#8b5cf6" aria-label="Выбрать цвет"><input data-f="color" placeholder="авто" aria-label="Цвет приза"></span>
       </div>
     </div>
     <div class="target"><b>Ссылка →</b><span data-target></span></div>
