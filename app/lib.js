@@ -154,6 +154,81 @@ function validateCampaign(input, slug, projects = {}) {
   return { campaign, errors };
 }
 
+// ---------- mailings (VivaSend) ----------
+
+// Country by the number's dialling code (the CSV profile country is less reliable) and the landing
+// language it gets: Austria takes the German version, Poland and the Baltics the English one.
+// Numbers are digits only, E.164 without "+".
+const DIAL = [
+  ['76', 'KZ', null], ['77', 'KZ', null], ['7', 'RU', 'ru'],
+  ['49', 'DE', 'de'], ['43', 'AT', 'de'], ['48', 'PL', 'en'], ['371', 'LV', 'en'], ['370', 'LT', 'en'], ['55', 'BR', 'pt'],
+];
+function phoneCountry(phone) {
+  if (!/^\d{10,15}$/.test(phone || '')) return null;
+  const hit = DIAL.find(([code]) => phone.startsWith(code));
+  return hit ? { country: hit[1], lang: hit[2] } : { country: 'другая', lang: null };
+}
+
+const EXCLUDE_ATTRS = /fraud|gambling_addict|complaints/i;
+
+// rows: [project, phone, disabled, attributes] from the player CSV; campaigns: campaigns of the wave in priority order,
+// each with its language versions. One SMS per number per wave: the first campaign that takes a number keeps it.
+function buildBases(rows, waveCampaigns, versionsOf, stoplist = new Set()) {
+  const report = { rows: rows.length, noPhone: 0, disabled: 0, flagged: 0, stoplist: 0, otherCountry: 0, noVersion: 0, otherProject: 0, duplicates: 0, byCountry: {} };
+  const priority = new Map(waveCampaigns.map((c, i) => [c.project, i]));
+  // pass 1: drop rows that can't be sent; keep [priority, phone, country, version] for the rest
+  const candidates = [];
+  for (const [projectRaw, phoneRaw, disabled, attrs] of rows) {
+    const phone = String(phoneRaw || '').replace(/\D/g, '');
+    const where = phoneCountry(phone);
+    if (!where) { report.noPhone++; continue; }
+    if (/^(да|yes|true|1)$/i.test(String(disabled || '').trim())) { report.disabled++; continue; }
+    if (EXCLUDE_ATTRS.test(attrs || '')) { report.flagged++; continue; }
+    if (stoplist.has(phone)) { report.stoplist++; continue; }
+    const p = priority.get(String(projectRaw || '').trim().toLowerCase());
+    if (p == null) { report.otherProject++; continue; }
+    if (!where.lang) { report.otherCountry++; continue; }
+    const version = versionsOf(waveCampaigns[p]).find((v) => (v.lang || 'ru') === where.lang && v.active);
+    if (!version) { report.noVersion++; continue; }
+    candidates.push([p, phone, where.country, version]);
+  }
+  // pass 2, in the wave's campaign order: a number already taken by an earlier campaign is a duplicate
+  candidates.sort((a, b) => a[0] - b[0]);
+  const bases = new Map(); // slug -> { campaign, version, lang, phones: [] }
+  const taken = new Set();
+  for (const [p, phone, country, version] of candidates) {
+    if (taken.has(phone)) { report.duplicates++; continue; }
+    taken.add(phone);
+    report.byCountry[country] = (report.byCountry[country] || 0) + 1;
+    if (!bases.has(version.slug)) bases.set(version.slug, { campaign: waveCampaigns[p], version, lang: version.lang || 'ru', phones: [] });
+    bases.get(version.slug).phones.push(phone);
+  }
+  return { bases: [...bases.values()], report };
+}
+
+// SMS length: GSM-7 160 per SMS (153 per part when split), otherwise UCS-2 70 (67).
+// shortcut: GSM extension characters (€ [ ] { } ~ ^ \ |) are counted as one, not two
+const GSM7 = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà€[\]{}~^\\|]*$/;
+function smsParts(text) {
+  const gsm = GSM7.test(text);
+  const length = [...text].length;
+  const [one, part] = gsm ? [160, 153] : [70, 67];
+  return { encoding: gsm ? 'GSM-7' : 'UCS-2', length, parts: length <= one ? 1 : Math.ceil(length / part) };
+}
+
+// VivaSend webhook: X-Viva-Signature = "sha256=" + HMAC-SHA256(api key, "{timestamp}." + raw body)
+function verifyVivaSignature(apiKey, timestamp, rawBody, signature) {
+  if (!apiKey || !timestamp || !signature) return false;
+  const expected = `sha256=${require('node:crypto').createHmac('sha256', apiKey).update(`${timestamp}.${rawBody}`).digest('hex')}`;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(String(signature));
+  return a.length === b.length && require('node:crypto').timingSafeEqual(a, b);
+}
+
+// Webhooks may come twice or out of order: a final status is never replaced by an earlier one.
+const STATUS_RANK = { moderation: 1, scheduled: 2, queued: 3, sending: 4, sent: 5, partially_sent: 6, delivered: 7, failed: 7, cancelled: 7 };
+const laterStatus = (current, incoming) => ((STATUS_RANK[incoming] || 0) >= (STATUS_RANK[current] || 0) ? incoming : current);
+
 // Weighted draw of a prize index; rnd is injectable for tests.
 function drawPrize(bonuses, rnd = Math.random) {
   const total = bonuses.reduce((s, b) => s + b.weight, 0);
@@ -273,4 +348,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

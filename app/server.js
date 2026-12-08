@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {
+  buildBases, smsParts, verifyVivaSignature, laterStatus,
   LANG_DEFAULTS, languageCopy, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 
@@ -16,6 +17,8 @@ const {
   SHLINK_API_KEY,
   LANDING_BASE = `http://localhost:${PORT}`,
   DATA_DIR = path.join(__dirname, 'data'),
+  VIVASEND_API_KEY,
+  VIVASEND_URL = 'https://api.world.viva-send.com',
 } = process.env;
 
 if (!ADMIN_PASS || ADMIN_PASS.length < 10) {
@@ -35,6 +38,10 @@ const campaigns = load('campaigns.json');
 const projects = load('projects.json');
 // shortcut: one JSON map "campaign:recipient" -> prize code, rewritten on every new draw; move to a DB past ~100k opens
 const draws = load('draws.json');
+// mailings created in VivaSend (no phone numbers are kept, only counts), the stop-list, processed webhook ids
+const mailings = load('mailings.json');
+const stoplist = new Set(load('stoplist.json').phones || []);
+const webhookSeen = load('webhook-events.json').ids || [];
 function persist(name = 'campaigns.json', data = campaigns) {
   const f = path.join(DATA_DIR, name);
   fs.writeFileSync(f + '.tmp', JSON.stringify(data));
@@ -63,7 +70,7 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-function readJson(req, limit = 12_000_000) {
+function readRaw(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -72,12 +79,117 @@ function readJson(req, limit = 12_000_000) {
       if (size > limit) { reject(Object.assign(new Error('Слишком большой запрос'), { status: 413 })); req.destroy(); }
       else chunks.push(c);
     });
-    req.on('end', () => {
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString())); }
-      catch { reject(Object.assign(new Error('Некорректный JSON'), { status: 400 })); }
-    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString()));
     req.on('error', reject);
   });
+}
+
+async function readJson(req, limit = 12_000_000) {
+  const raw = await readRaw(req, limit);
+  try { return JSON.parse(raw); } catch { throw Object.assign(new Error('Некорректный JSON'), { status: 400 }); }
+}
+
+// ---------- mailings: player base -> scheduled VivaSend campaigns ----------
+
+const vivasend = (method, apiPath, body) => fetch(`${VIVASEND_URL.replace(/\/$/, '')}${apiPath}`, {
+  method,
+  headers: { 'X-Api-Key': VIVASEND_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
+  body: body ? JSON.stringify(body) : undefined,
+}).then(async (r) => {
+  const text = await r.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not JSON */ }
+  if (!r.ok) throw new Error(`VivaSend ${r.status}: ${(json?.message || json?.error || text).toString().slice(0, 300)}`);
+  return json?.data ?? json ?? {};
+});
+
+const groupOf = (c) => c.group || c.slug;
+const versionsOf = (lead) => Object.values(campaigns).filter((c) => groupOf(c) === groupOf(lead));
+const linkOf = (v) => v.shortUrl || `${LANDING_BASE.replace(/\/$/, '')}/c/${v.slug}`;
+
+// Shared by the preview and the real run: the wave's bases with their final texts, plus the problems found.
+function planWave(body) {
+  const errors = [];
+  const leads = (Array.isArray(body.campaigns) ? body.campaigns : []).map((slug) => campaigns[slug]).filter(Boolean);
+  if (!leads.length) errors.push('Выберите хотя бы одну кампанию');
+  for (const c of leads) if (!c.project) errors.push(`У кампании «${c.title}» не выбран проект: базу не с чем сопоставить`);
+  const rows = Array.isArray(body.rows) ? body.rows : [];
+  if (!rows.length) errors.push('Загрузите CSV с базой игроков');
+  const { bases, report } = buildBases(rows, leads, versionsOf, stoplist);
+  const texts = body.texts || {};
+  const senders = body.senders || {};
+  const planned = bases.map((b) => {
+    const template = String(texts[b.lang] || '');
+    const text = template.replaceAll('{link}', linkOf(b.version));
+    const problems = [];
+    if (!template.trim()) problems.push(`нет текста SMS для языка ${b.lang.toUpperCase()}`);
+    else if (!template.includes('{link}')) problems.push('в тексте нет {link}');
+    return {
+      slug: b.version.slug, title: b.version.title, project: b.campaign.project, lang: b.lang, count: b.phones.length,
+      link: linkOf(b.version), text, senderId: String(senders[b.lang] || '').trim(), sms: smsParts(text), problems, phones: b.phones,
+    };
+  });
+  return { errors, report, planned };
+}
+
+const publicPlan = (p) => p.map(({ phones, ...rest }) => rest);
+
+async function createWave(body) {
+  const { errors, report, planned } = planWave(body);
+  const when = new Date(body.scheduledAt);
+  if (!(when > new Date(Date.now() + 2 * 60_000))) errors.push('Время отправки должно быть хотя бы на 2 минуты позже текущего');
+  for (const p of planned) for (const pr of p.problems) errors.push(`${p.slug}: ${pr}`);
+  if (!planned.length && !errors.length) errors.push('После фильтров не осталось ни одного номера');
+  if (!body.dryRun && !VIVASEND_API_KEY) errors.push('На сервере не задан VIVASEND_API_KEY');
+  if (errors.length) return [422, { errors, report, bases: publicPlan(planned) }];
+  if (body.dryRun) return [200, { dryRun: true, report, bases: publicPlan(planned) }];
+
+  const wave = String(body.wave || '').trim().slice(0, 60) || when.toISOString().slice(0, 16);
+  const results = [];
+  for (const [i, p] of planned.entries()) {
+    if (i) await new Promise((r) => setTimeout(r, 1100)); // VivaSend: at most 1 campaign per second
+    const record = {
+      id: crypto.randomUUID(), wave, createdAt: new Date().toISOString(), scheduledAt: when.toISOString(),
+      slug: p.slug, title: p.title, project: p.project, lang: p.lang, count: p.count, text: p.text, parts: p.sms.parts, senderId: p.senderId,
+      status: 'creating', counters: null, vivasendId: null, error: null,
+    };
+    try {
+      const created = await vivasend('POST', '/api/v1/campaigns', {
+        type: 'scheduled', scheduled_at: record.scheduledAt, text: p.text, recipients: p.phones,
+        ...(p.senderId ? { sender_id: p.senderId } : {}),
+        metadata: { mailing: record.id, campaign: p.slug, project: p.project, lang: p.lang, wave },
+      });
+      record.vivasendId = created.id ?? created.campaign_id ?? null;
+      record.status = created.status || 'moderation';
+    } catch (e) {
+      record.status = 'error';
+      record.error = e.message;
+    }
+    mailings[record.id] = record;
+    persist('mailings.json', mailings);
+    results.push(record);
+  }
+  return [200, { report, mailings: results }];
+}
+
+const FINAL = new Set(['delivered', 'failed', 'cancelled', 'error']);
+
+function applyVivaStatus(record, data) {
+  if (data.status) record.status = laterStatus(record.status, data.status);
+  const counters = data.counters || data.stats || data.statistics;
+  if (counters) record.counters = counters;
+  if (data.failure_reason) record.error = data.failure_reason;
+  record.updatedAt = new Date().toISOString();
+}
+
+async function refreshMailings() {
+  for (const m of Object.values(mailings)) {
+    if (!m.vivasendId || FINAL.has(m.status)) continue;
+    try { applyVivaStatus(m, await vivasend('GET', `/api/v1/campaigns/${encodeURIComponent(m.vivasendId)}`)); }
+    catch (e) { m.error = e.message; }
+    await new Promise((r) => setTimeout(r, 150)); // GET limit is 10/s
+  }
+  persist('mailings.json', mailings);
 }
 
 async function withStats(c) {
@@ -230,6 +342,73 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, aggregateVisits({
         landing, days, bonuses: c.bonuses.map((b, i) => ({ code: b.code, label: b.label, visits: bonusVisits[i] })),
       }));
+    }
+
+    // VivaSend webhooks: public URL, trusted only through the HMAC signature made with our API key
+    if (pathname === '/api/vivasend/webhook' && req.method === 'POST') {
+      const raw = await readRaw(req, 1_000_000);
+      if (!verifyVivaSignature(VIVASEND_API_KEY, req.headers['x-viva-timestamp'], raw, req.headers['x-viva-signature'])) {
+        return send(res, 401, { error: 'bad signature' });
+      }
+      const eventId = req.headers['x-viva-event-id'];
+      if (eventId && webhookSeen.includes(eventId)) return send(res, 200, { ok: true, duplicate: true });
+      let data;
+      try { data = JSON.parse(raw); } catch { return send(res, 400, { error: 'bad json' }); }
+      data = data.data ?? data;
+      const vid = data.id ?? data.campaign_id;
+      const record = mailings[data.metadata?.mailing] || Object.values(mailings).find((x) => x.vivasendId != null && String(x.vivasendId) === String(vid));
+      if (record && String(req.headers['x-viva-event'] || '').startsWith('campaign')) {
+        applyVivaStatus(record, data);
+        persist('mailings.json', mailings);
+      }
+      if (eventId) {
+        webhookSeen.push(eventId);
+        if (webhookSeen.length > 5000) webhookSeen.splice(0, webhookSeen.length - 5000);
+        persist('webhook-events.json', { ids: webhookSeen });
+      }
+      return send(res, 200, { ok: true });
+    }
+
+    if (pathname.startsWith('/api/mailings') || pathname === '/api/stoplist') {
+      if (!authed(req)) return unauthorized(res);
+      const byNewest = () => Object.values(mailings).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      if (pathname === '/api/mailings' && req.method === 'GET') return send(res, 200, { vivasend: !!VIVASEND_API_KEY, mailings: byNewest() });
+      if (pathname === '/api/mailings/preview' && req.method === 'POST') {
+        const { errors, report, planned } = planWave(await readJson(req, 40_000_000));
+        return send(res, 200, { errors, report, bases: publicPlan(planned) });
+      }
+      if (pathname === '/api/mailings' && req.method === 'POST') {
+        const [status, body] = await createWave(await readJson(req, 40_000_000));
+        return send(res, status, body);
+      }
+      if (pathname === '/api/mailings/refresh' && req.method === 'POST') {
+        if (!VIVASEND_API_KEY) return send(res, 503, { errors: ['На сервере не задан VIVASEND_API_KEY'] });
+        await refreshMailings();
+        return send(res, 200, { vivasend: true, mailings: byNewest() });
+      }
+      const mc = pathname.match(/^\/api\/mailings\/([\w-]+)\/cancel$/);
+      if (mc && req.method === 'POST') {
+        const m = mailings[mc[1]];
+        if (!m) return send(res, 404, { errors: ['Рассылка не найдена'] });
+        if (!m.vivasendId) return send(res, 409, { errors: ['Рассылка не была создана в VivaSend'] });
+        try {
+          const out = await vivasend('POST', `/api/v1/campaigns/${encodeURIComponent(m.vivasendId)}/cancel`);
+          applyVivaStatus(m, { ...out, status: out.status || 'cancelled' });
+        } catch (e) {
+          return send(res, 502, { errors: [e.message] });
+        }
+        persist('mailings.json', mailings);
+        return send(res, 200, m);
+      }
+      if (pathname === '/api/stoplist' && req.method === 'GET') return send(res, 200, { count: stoplist.size });
+      if (pathname === '/api/stoplist' && req.method === 'PUT') {
+        const b = await readJson(req, 20_000_000);
+        const phones = String(b.text || '').split(/[\s,;]+/).map((s) => s.replace(/\D/g, '')).filter((p) => p.length >= 10);
+        if (b.mode === 'replace') stoplist.clear();
+        for (const p of phones) stoplist.add(p);
+        persist('stoplist.json', { phones: [...stoplist] });
+        return send(res, 200, { count: stoplist.size, added: phones.length });
+      }
     }
 
     if (pathname.startsWith('/api/projects')) {

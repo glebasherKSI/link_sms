@@ -44,6 +44,7 @@ services:
       SHLINK_URL: http://shlink:8080
       SHLINK_API_KEY: ${SHLINK_API_KEY}
       LANDING_BASE: ${SCHEME}://${DOMAIN}
+      VIVASEND_API_KEY: ${VIVASEND_API_KEY:-}
       DATA_DIR: /data
     volumes: [app_data:/data]
     depends_on: [shlink]

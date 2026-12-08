@@ -126,6 +126,17 @@
   #errors { color: var(--err); white-space: pre-line; background: var(--err-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
   #errors:empty { display: none; }
 
+  .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+  label.pick { display: grid; grid-template-columns: 18px 1fr; gap: 2px 8px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; color: var(--ink); }
+  label.pick input { width: 16px; height: 16px; }
+  label.pick .pick-t { font-size: 14px; font-weight: 600; }
+  label.pick .hint { grid-column: 2; }
+  .sms-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .sms-grid textarea { min-height: 70px; }
+  .warn { color: var(--err); }
+  .errors-box { color: var(--err); white-space: pre-line; background: var(--err-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .ok-box { color: var(--ok); background: var(--ok-soft); border-radius: 8px; padding: 10px 12px; font-weight: 600; }
+  #waveResult td:last-child { max-width: 420px; font-size: 12px; }
   .versions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .ver { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: #fff; font-weight: 600; font-size: 13px; cursor: pointer; }
   .ver.current { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); cursor: default; }
@@ -191,6 +202,7 @@
   <nav class="tabs" aria-label="Разделы">
     <button type="button" id="tabCampaigns" aria-current="true">Кампании</button>
     <button type="button" id="tabProjects">Проекты</button>
+    <button type="button" id="tabMailings">Рассылки</button>
   </nav>
 </header>
 
@@ -220,6 +232,74 @@
           <p class="hint" style="margin-top:12px">Если поменять шаблон и сохранить, все кампании проекта пересохранятся — короткие ссылки из уже отправленных рассылок поведут на новый адрес.</p>
           <div id="projectStatus" role="status"></div>
         </div>
+      </section>
+
+      <section id="mailingsView" hidden>
+        <div class="editor-head">
+          <div><h1>Рассылки</h1>
+            <div class="sub">База игроков → запланированные рассылки в VivaSend. Одна рассылка на языковую версию кампании, текст и ссылка — у каждой свои. Номер получает одно SMS за волну.</div>
+          </div>
+        </div>
+
+        <section class="card">
+          <h2>1. База игроков <small>CSV-выгрузка: нужны колонки «Проект» и «Телефон»; «Отключен» и «Аттрибуты» — для исключений</small></h2>
+          <input type="file" id="baseFile" accept=".csv,text/csv">
+          <p class="hint" id="baseStatus" style="margin-top:8px">Файл разбирается в браузере и на сервере не сохраняется.</p>
+        </section>
+
+        <section class="card">
+          <h2>2. Кампании волны <small>проект кампании сопоставляется с колонкой «Проект»; язык — по коду номера: RU +7, DE +49/+43, EN +48/+371/+370, PT +55</small></h2>
+          <div id="waveCampaigns" class="picks"></div>
+          <p class="hint" id="wavePriority" style="margin-top:10px"></p>
+        </section>
+
+        <section class="card">
+          <h2>3. Тексты SMS <small>по языкам; <code>{link}</code> заменится ссылкой языковой версии кампании</small></h2>
+          <div class="grid sms-grid">
+            <label>RU<textarea name="sms_ru" rows="3" placeholder="Ваш подарок ждёт: {link}"></textarea><span class="hint" data-sms="ru"></span></label>
+            <label>EN<textarea name="sms_en" rows="3" placeholder="Your gift is waiting: {link}"></textarea><span class="hint" data-sms="en"></span></label>
+            <label>PT<textarea name="sms_pt" rows="3" placeholder="Seu presente está esperando: {link}"></textarea><span class="hint" data-sms="pt"></span></label>
+            <label>DE<textarea name="sms_de" rows="3" placeholder="Dein Geschenk wartet: {link}"></textarea><span class="hint" data-sms="de"></span></label>
+          </div>
+          <div class="grid" style="margin-top:12px">
+            <label>Отправитель RU<input name="sender_ru" placeholder="как согласовано с VivaSend"></label>
+            <label>Отправитель EN<input name="sender_en"></label>
+            <label>Отправитель PT<input name="sender_pt"></label>
+            <label>Отправитель DE<input name="sender_de"></label>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>4. Отправка</h2>
+          <div class="grid">
+            <label>Название волны<input id="waveName" maxlength="60" placeholder="Декабрь, неделя 2"></label>
+            <label>Время отправки (ваше местное)<input id="waveTime" type="datetime-local"></label>
+          </div>
+          <div class="versions" style="margin-top:14px">
+            <button class="btn" type="button" id="waveCheck">Проверить без отправки</button>
+            <button class="btn primary" type="button" id="waveSend">Создать в VivaSend</button>
+          </div>
+          <div id="waveResult" style="margin-top:14px"></div>
+        </section>
+
+        <section class="card">
+          <h2>Волны <small id="mailingsNote" class="warn"></small></h2>
+          <table class="projects">
+            <thead><tr><th>Волна</th><th>База</th><th>Язык</th><th>Номеров</th><th>Отправка</th><th>Статус</th><th>Счётчики</th><th></th></tr></thead>
+            <tbody id="mailingRows"></tbody>
+          </table>
+          <button class="btn sm" type="button" id="mailingsRefresh" style="margin-top:10px">Обновить статусы из VivaSend</button>
+        </section>
+
+        <section class="card">
+          <h2>Стоп-лист <small id="stopCount"></small></h2>
+          <p class="hint">Номера, которым не отправляем (отписки, жалобы). Проверяется при каждой волне. Любой формат: по одному в строке или через запятую.</p>
+          <textarea id="stopText" rows="3" placeholder="79001234567&#10;4915112345678"></textarea>
+          <div class="versions" style="margin-top:8px">
+            <label class="check" style="font-size:13px"><input type="checkbox" id="stopReplace"> заменить весь список</label>
+            <button class="btn sm" type="button" id="stopSave">Сохранить</button>
+          </div>
+        </section>
       </section>
 
       <div class="empty" id="empty">

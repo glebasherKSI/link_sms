@@ -519,17 +519,213 @@ function projectStatus(text, isError = false) {
 }
 
 function showTab(name) {
-  const isProjects = name === 'projects';
-  $('#tabProjects').setAttribute('aria-current', String(isProjects));
-  $('#tabCampaigns').setAttribute('aria-current', String(!isProjects));
-  $('#shell').classList.toggle('full', isProjects);
-  $('#projectsView').hidden = !isProjects;
-  form.hidden = isProjects || !form.dataset.open;
-  $('#empty').hidden = isProjects || !!form.dataset.open;
+  const full = name !== 'campaigns';
+  $('#tabProjects').setAttribute('aria-current', String(name === 'projects'));
+  $('#tabCampaigns').setAttribute('aria-current', String(name === 'campaigns'));
+  $('#tabMailings').setAttribute('aria-current', String(name === 'mailings'));
+  $('#shell').classList.toggle('full', full);
+  $('#projectsView').hidden = name !== 'projects';
+  $('#mailingsView').hidden = name !== 'mailings';
+  form.hidden = full || !form.dataset.open;
+  $('#empty').hidden = full || !!form.dataset.open;
+  if (name === 'mailings') renderWave();
 }
 
 $('#tabProjects').addEventListener('click', () => showTab('projects'));
 $('#tabCampaigns').addEventListener('click', () => showTab('campaigns'));
+$('#tabMailings').addEventListener('click', () => { showTab('mailings'); loadMailings(); });
+
+// ---------- mailings ----------
+
+// The player CSV is parsed here in the browser; only project, phone and the exclusion flags go to the server.
+let baseRows = [];
+let wavePicks = []; // lead campaign slugs in priority order
+const LANG_ORDER = ['ru', 'en', 'pt', 'de'];
+
+// Minimal RFC 4180 reader for ";" CSV with quotes; calls onRow(fields) per record.
+function parseCsv(text, onRow, sep = ';') {
+  let field = '';
+  let row = [];
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; } else quoted = false;
+      } else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === sep) { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      onRow(row); row = [];
+    } else field += ch;
+  }
+  if (field || row.length) { row.push(field); onRow(row); }
+}
+
+$('#baseFile').addEventListener('change', async () => {
+  const f = $('#baseFile').files[0];
+  if (!f) return;
+  const status = $('#baseStatus');
+  status.textContent = 'Читаю файл…';
+  const text = (await f.text()).replace(/^﻿/, '');
+  const sep = (text.slice(0, text.indexOf('\n')).match(/;/g) || []).length >= (text.slice(0, text.indexOf('\n')).match(/,/g) || []).length ? ';' : ',';
+  let idx = null;
+  const rows = [];
+  parseCsv(text, (r) => {
+    if (!idx) {
+      const at = (name) => r.findIndex((h) => h.trim().toLowerCase() === name);
+      idx = { project: at('проект'), phone: at('телефон'), disabled: at('отключен'), attrs: at('аттрибуты') };
+      return;
+    }
+    if (r.length > 1) rows.push([r[idx.project] || '', r[idx.phone] || '', idx.disabled >= 0 ? r[idx.disabled] : '', idx.attrs >= 0 ? r[idx.attrs] : '']);
+  }, sep);
+  if (!idx || idx.project < 0 || idx.phone < 0) {
+    baseRows = [];
+    status.textContent = 'Не нашёл колонки «Проект» и «Телефон» в первой строке файла';
+    status.style.color = 'var(--err)';
+    return;
+  }
+  baseRows = rows;
+  status.style.color = 'var(--ok)';
+  status.textContent = `Загружено ${fmt(rows.length)} строк из «${f.name}». Файл остался в браузере, на сервер уйдут только проект, телефон и признаки исключения.`;
+});
+
+const leadsList = () => campaigns.filter((c) => (c.group || c.slug) === c.slug);
+
+function renderWave() {
+  const box = $('#waveCampaigns');
+  box.replaceChildren(...leadsList().map((c) => {
+    const langs = campaigns.filter((x) => (x.group || x.slug) === c.slug && x.active).map((x) => (x.lang || 'ru').toUpperCase()).join(' ');
+    const tick = el('input', { type: 'checkbox', checked: wavePicks.includes(c.slug) });
+    tick.addEventListener('change', () => {
+      wavePicks = tick.checked ? [...wavePicks, c.slug] : wavePicks.filter((s) => s !== c.slug);
+      renderWave();
+    });
+    const project = projects.find((p) => p.id === c.project)?.name;
+    return el('label', { className: 'pick' }, tick, el('span', { className: 'pick-t', textContent: c.title }),
+      el('span', { className: 'hint', textContent: `${c.slug} · ${project || 'без проекта'} · ${langs || 'нет активных версий'}` }));
+  }));
+  $('#wavePriority').textContent = wavePicks.length
+    ? `Приоритет при дублях номеров (порядок выбора): ${wavePicks.map((s) => campaigns.find((c) => c.slug === s)?.title || s).join(' → ')}`
+    : 'Отметьте кампании волны. Номер, который есть в нескольких проектах, получит SMS от кампании, отмеченной раньше.';
+}
+
+// mirror of smsParts in lib.js, for the live counter under each text
+const GSM7 = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà€[\]{}~^\\|]*$/;
+function smsInfo(text) {
+  const gsm = GSM7.test(text);
+  const n = [...text].length;
+  const [one, part] = gsm ? [160, 153] : [70, 67];
+  return `${n} симв. · ${gsm ? 'латиница' : 'кириллица/юникод'} · ${n <= one ? 1 : Math.ceil(n / part)} SMS`;
+}
+const SAMPLE_LINK = 'https://gotzy.link/xxxxxxxx-xx';
+for (const lang of LANG_ORDER) {
+  const ta = $(`[name="sms_${lang}"]`);
+  const info = $(`[data-sms="${lang}"]`);
+  const upd = () => { info.textContent = ta.value ? smsInfo(ta.value.replaceAll('{link}', SAMPLE_LINK)) : ''; };
+  ta.addEventListener('input', upd);
+}
+
+function waveBody(dryRun) {
+  const when = $('#waveTime').value ? new Date($('#waveTime').value) : null;
+  return {
+    rows: baseRows, campaigns: wavePicks, wave: $('#waveName').value, dryRun,
+    scheduledAt: when ? when.toISOString() : null,
+    texts: Object.fromEntries(LANG_ORDER.map((l) => [l, $(`[name="sms_${l}"]`).value])),
+    senders: Object.fromEntries(LANG_ORDER.map((l) => [l, $(`[name="sender_${l}"]`).value])),
+  };
+}
+
+function renderReport(out) {
+  const r = out.report || {};
+  const box = $('#waveResult');
+  const line = (label, n) => (n ? el('li', { textContent: `${label}: ${fmt(n)}` }) : null);
+  const bases = out.bases || [];
+  const total = bases.reduce((s, b) => s + b.count, 0);
+  box.replaceChildren(...[
+    out.errors?.length ? el('div', { className: 'errors-box', textContent: out.errors.join('\n') }) : null,
+    el('p', {}, el('b', { textContent: `К отправке: ${fmt(total)} номеров в ${bases.length} ${bases.length === 1 ? 'рассылке' : 'рассылках'}` }),
+      Object.keys(r.byCountry || {}).length ? ` · ${Object.entries(r.byCountry).map(([k, v]) => `${k} ${fmt(v)}`).join(', ')}` : ''),
+    el('ul', { className: 'hint' },
+      line('Строк в файле', r.rows), line('Без номера / неверный номер', r.noPhone), line('Отключены', r.disabled),
+      line('fraud / gambling_addict / complaints', r.flagged), line('В стоп-листе', r.stoplist), line('Другие проекты', r.otherProject),
+      line('Страна не в рассылке', r.otherCountry), line('Нет языковой версии кампании', r.noVersion), line('Дубли номера между проектами', r.duplicates)),
+    bases.length ? el('table', { className: 'projects' },
+      el('thead', {}, el('tr', {}, ...['База', 'Язык', 'Номеров', 'SMS', 'Текст'].map((h) => el('th', { textContent: h })))),
+      el('tbody', {}, ...bases.map((b) => el('tr', {},
+        el('td', { textContent: b.slug }), el('td', { textContent: b.lang.toUpperCase() }), el('td', { textContent: fmt(b.count) }),
+        el('td', { textContent: `${b.sms.parts} × ${b.sms.encoding}` }),
+        el('td', { className: b.problems.length ? 'warn' : '', textContent: b.problems.length ? b.problems.join('; ') : b.text }))))) : null,
+  ].filter(Boolean));
+}
+
+async function postWave(dryRun) {
+  const res = await fetch('/api/mailings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(waveBody(dryRun)) });
+  return { ok: res.ok, out: await res.json().catch(() => ({ errors: [`Ошибка ${res.status}`] })) };
+}
+
+$('#waveCheck').addEventListener('click', async () => {
+  $('#waveResult').replaceChildren(el('p', { className: 'hint', textContent: 'Проверяю…' }));
+  const { out } = await postWave(true);
+  renderReport(out);
+});
+
+$('#waveSend').addEventListener('click', async () => {
+  const check = await postWave(true);
+  renderReport(check.out);
+  if (!check.ok) return;
+  const total = check.out.bases.reduce((s, b) => s + b.count, 0);
+  const when = new Date($('#waveTime').value).toLocaleString('ru-RU');
+  if (!confirm(`Создать в VivaSend ${check.out.bases.length} запланированных рассылок на ${fmt(total)} номеров с отправкой ${when}?\n\nЭто реальная отправка SMS. Отменить можно до времени отправки.`)) return;
+  const btn = $('#waveSend');
+  btn.disabled = true;
+  btn.textContent = 'Создаю…';
+  const { out } = await postWave(false);
+  btn.disabled = false;
+  btn.textContent = 'Создать в VivaSend';
+  if (out.errors) renderReport(out);
+  else $('#waveResult').replaceChildren(el('p', { className: 'ok-box', textContent: `Создано рассылок: ${out.mailings.filter((m) => m.status !== 'error').length} из ${out.mailings.length}. Список ниже.` }));
+  loadMailings();
+});
+
+async function loadMailings(refresh = false) {
+  const res = await fetch(refresh ? '/api/mailings/refresh' : '/api/mailings', { method: refresh ? 'POST' : 'GET' });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) { $('#mailingsNote').textContent = (out.errors || [`Ошибка ${res.status}`]).join('; '); return; }
+  $('#mailingsNote').textContent = out.vivasend ? '' : 'На сервере не задан VIVASEND_API_KEY: проверка работает, создание рассылок — нет.';
+  const rows = out.mailings || [];
+  const counters = (c) => (c ? Object.entries(c).map(([k, v]) => `${k}: ${v}`).join(', ') : '—');
+  $('#mailingRows').replaceChildren(...rows.map((m) => {
+    const cancel = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Отменить',
+      hidden: !m.vivasendId || ['delivered', 'failed', 'cancelled', 'sent', 'partially_sent', 'error'].includes(m.status) });
+    cancel.addEventListener('click', async () => {
+      if (!confirm(`Отменить рассылку ${m.slug} (${fmt(m.count)} номеров)?`)) return;
+      const r = await fetch(`/api/mailings/${m.id}/cancel`, { method: 'POST' });
+      if (!r.ok) alert(((await r.json().catch(() => ({}))).errors || [`Ошибка ${r.status}`]).join('; '));
+      loadMailings();
+    });
+    return el('tr', {},
+      el('td', { textContent: m.wave }), el('td', { textContent: m.slug }), el('td', { textContent: (m.lang || '').toUpperCase() }),
+      el('td', { textContent: fmt(m.count) }), el('td', { textContent: new Date(m.scheduledAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) }),
+      el('td', {}, el('span', { className: `pill${['delivered', 'sent'].includes(m.status) ? ' on' : ''}`, textContent: m.status }), m.error ? el('div', { className: 'hint warn', textContent: m.error }) : null),
+      el('td', { className: 'hint', textContent: counters(m.counters) }),
+      el('td', {}, cancel));
+  }));
+  if (!rows.length) $('#mailingRows').append(el('tr', {}, el('td', { colSpan: 8, className: 'hint', textContent: 'Волн пока не было' })));
+  const s = await fetch('/api/stoplist').then((r) => r.json()).catch(() => null);
+  if (s) $('#stopCount').textContent = `В стоп-листе: ${fmt(s.count)} номеров`;
+}
+$('#mailingsRefresh').addEventListener('click', () => loadMailings(true));
+
+$('#stopSave').addEventListener('click', async () => {
+  const mode = $('#stopReplace').checked ? 'replace' : 'add';
+  const r = await fetch('/api/stoplist', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: $('#stopText').value, mode }) });
+  const out = await r.json().catch(() => ({}));
+  $('#stopCount').textContent = r.ok ? `В стоп-листе: ${fmt(out.count)} номеров (добавлено ${fmt(out.added)})` : `Ошибка ${r.status}`;
+  if (r.ok) $('#stopText').value = '';
+});
 $('#addProject').addEventListener('click', () => {
   const row = projectRow();
   $('#projectRows').prepend(row);

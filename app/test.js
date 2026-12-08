@@ -2,7 +2,71 @@
 // node test.js
 const test = require('node:test');
 const assert = require('node:assert');
-const { validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize } = require('./lib');
+const {
+  validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
+  phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
+} = require('./lib');
+
+test('mailing: country and landing language by dialling code', () => {
+  const lang = (p) => phoneCountry(p)?.lang;
+  assert.strictEqual(lang('79001234567'), 'ru');
+  assert.strictEqual(lang('77011234567'), null); // Kazakhstan shares +7
+  assert.strictEqual(lang('4915112345678'), 'de');
+  assert.strictEqual(lang('436641234567'), 'de'); // Austria -> German version
+  assert.strictEqual(lang('48501234567'), 'en'); // Poland -> English version
+  assert.strictEqual(lang('37120012345'), 'en');
+  assert.strictEqual(lang('37060012345'), 'en');
+  assert.strictEqual(lang('5511912345678'), 'pt');
+  assert.strictEqual(phoneCountry('380501234567').country, 'другая');
+  assert.strictEqual(phoneCountry('12345'), null);
+});
+
+test('mailing: bases per language version, exclusions, one SMS per number in wave order', () => {
+  const v = (slug, lang, active = true) => ({ slug, lang, active });
+  const rox = { project: 'rox', versions: [v('rox', 'ru'), v('rox-de', 'de'), v('rox-en', 'en', false)] };
+  const jet = { project: 'jet', versions: [v('jet', 'ru')] };
+  const rows = [
+    ['Jet', '79000000001', 'Нет', ''], // also in Rox below: Rox is first in the wave, so Rox keeps it
+    ['Rox', '79000000001', 'Нет', ''],
+    ['Rox', '79000000002', 'Да', ''], // disabled
+    ['Rox', '79000000003', '', 'gambling_addict'],
+    ['Rox', '79000000004', '', ''], // stop-list
+    ['Rox', '4915100000005', '', ''],
+    ['Rox', '436600000006', '', ''], // Austria -> rox-de
+    ['Rox', '48500000007', '', ''], // en version inactive
+    ['Rox', '380500000008', '', ''], // country not mailed
+    ['Fugu', '79000000009', '', ''], // project not in the wave
+    ['Jet', '', '', ''], // no phone
+    ['Jet', '+7 (900) 000-00-10', '', ''],
+  ];
+  const { bases, report } = buildBases(rows, [rox, jet], (c) => c.versions, new Set(['79000000004']));
+  const bySlug = Object.fromEntries(bases.map((b) => [b.version.slug, b.phones]));
+  assert.deepStrictEqual(bySlug, { rox: ['79000000001'], 'rox-de': ['4915100000005', '436600000006'], jet: ['79000000010'] });
+  assert.deepStrictEqual(
+    [report.disabled, report.flagged, report.stoplist, report.noVersion, report.otherCountry, report.otherProject, report.noPhone, report.duplicates],
+    [1, 1, 1, 1, 1, 1, 1, 1]);
+  assert.deepStrictEqual(report.byCountry, { RU: 2, DE: 1, AT: 1 });
+});
+
+test('mailing: SMS parts for Latin and Cyrillic', () => {
+  assert.deepStrictEqual(smsParts('a'.repeat(160)), { encoding: 'GSM-7', length: 160, parts: 1 });
+  assert.strictEqual(smsParts('a'.repeat(161)).parts, 2);
+  assert.deepStrictEqual(smsParts('я'.repeat(70)), { encoding: 'UCS-2', length: 70, parts: 1 });
+  assert.strictEqual(smsParts('я'.repeat(71)).parts, 2);
+  assert.strictEqual(smsParts('я'.repeat(135)).parts, 3);
+});
+
+test('mailing: webhook signature and status order', () => {
+  const crypto = require('node:crypto');
+  const body = '{"id":5,"status":"sent"}';
+  const sig = `sha256=${crypto.createHmac('sha256', 'k').update(`1700000000.${body}`).digest('hex')}`;
+  assert.ok(verifyVivaSignature('k', '1700000000', body, sig));
+  assert.ok(!verifyVivaSignature('k', '1700000001', body, sig));
+  assert.ok(!verifyVivaSignature('other', '1700000000', body, sig));
+  assert.ok(!verifyVivaSignature('k', '1700000000', body, 'sha256=short'));
+  assert.strictEqual(laterStatus('delivered', 'sent'), 'delivered');
+  assert.strictEqual(laterStatus('scheduled', 'sent'), 'sent');
+});
 
 test('prize draw follows weights; every rnd value maps to a prize', () => {
   const b = [{ weight: 1 }, { weight: 3 }];
