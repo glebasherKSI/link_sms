@@ -2,7 +2,7 @@
 // node test.js
 const test = require('node:test');
 const assert = require('node:assert');
-const { validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug } = require('./lib');
+const { validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy } = require('./lib');
 
 test('analytics: bots excluded, daily buckets, conversion, breakdowns', () => {
   const v = (date, country, ua, bot = false) => ({ date, potentialBot: bot, userAgent: ua, visitLocation: country ? { countryCode: 'PL', countryName: country } : null });
@@ -86,6 +86,27 @@ test('valid campaign passes with defaults', () => {
   assert.strictEqual(campaign.buttonText, 'Забрать бонус');
   assert.strictEqual(campaign.openText, 'Открыть');
   assert.strictEqual(campaign.bonuses[0].note, 'в слотах недели');
+});
+
+test('language: default ru, button texts follow the language, unknown language rejected', () => {
+  assert.strictEqual(validateCampaign(ok(), 'spring').campaign.lang, 'ru');
+  const de = validateCampaign({ ...ok(), lang: 'de' }, 'spring-de').campaign;
+  assert.deepStrictEqual([de.openText, de.buttonText], ['Öffnen', 'Bonus holen']);
+  assert.ok(validateCampaign({ ...ok(), lang: 'lv' }, 'spring').errors.some((e) => e.startsWith('Язык')));
+});
+
+test('language copy: slug from the group, everything copied, default buttons translated, custom kept', () => {
+  const src = { ...validateCampaign({ ...ok(), project: '' }, 'rox-dec').campaign, shortUrl: 'https://x/rox-dec', visits: 5 };
+  src.bonuses[0].shortUrl = 'https://x/b';
+  const { slug, body } = languageCopy(src, 'en');
+  assert.strictEqual(slug, 'rox-dec-en');
+  assert.deepStrictEqual([body.lang, body.group, body.openText, body.buttonText], ['en', 'rox-dec', 'Open', 'Claim bonus']);
+  assert.strictEqual(body.title, src.title);
+  assert.ok(!('shortUrl' in body) && !('visits' in body) && !('shortUrl' in body.bonuses[0]));
+  assert.deepStrictEqual(validateCampaign(body, slug).errors, []);
+  // copying from a copy keeps one group and one naming scheme
+  assert.strictEqual(languageCopy({ ...body, slug }, 'de').slug, 'rox-dec-de');
+  assert.strictEqual(languageCopy({ ...src, openText: 'Жми!' }, 'pt').body.openText, 'Жми!');
 });
 
 test('old wheel campaigns still validate: unknown fields are dropped', () => {

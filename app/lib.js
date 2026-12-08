@@ -6,6 +6,13 @@ const COLOR = /^#[0-9a-fA-F]{6}$/;
 // svg excluded on purpose: it can carry scripts
 const IMG_DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const RESERVED = ['admin', 'api', 'static', 'healthz', 'rest'];
+// Landing languages and their default button texts; the rest of the interface is translated in landing.js.
+const LANG_DEFAULTS = {
+  ru: { openText: 'Открыть', buttonText: 'Забрать бонус' },
+  en: { openText: 'Open', buttonText: 'Claim bonus' },
+  pt: { openText: 'Abrir', buttonText: 'Resgatar bônus' },
+  de: { openText: 'Öffnen', buttonText: 'Bonus holen' },
+};
 const MAX_IMG = 1_500_000; // base64 length, ~1.1 MB file
 
 function httpUrl(v) {
@@ -114,8 +121,16 @@ function validateCampaign(input, slug, projects = {}) {
   const slugs = bonuses.map((b) => bonusSlug(slug || '', b.code));
   if (new Set(slugs).size !== slugs.length) errors.push('Промокоды должны быть уникальны (без учёта регистра)');
 
+  const lang = o.lang || 'ru';
+  if (!LANG_DEFAULTS[lang]) errors.push(`Язык: ${Object.keys(LANG_DEFAULTS).join(', ')}`);
+  const defaults = LANG_DEFAULTS[lang] || LANG_DEFAULTS.ru;
+  // language versions of one campaign share a group: the slug of the first version
+  const group = typeof o.group === 'string' && SLUG.test(o.group) ? o.group : slug;
+
   const campaign = {
     slug,
+    lang,
+    group,
     active: o.active !== false,
     project,
     utmSource: utm.utm_source,
@@ -123,8 +138,8 @@ function validateCampaign(input, slug, projects = {}) {
     utmCampaign: utm.utm_campaign,
     title: text(o, 'title', 100, 'Заголовок', { required: true }),
     subtitle: text(o, 'subtitle', 300, 'Подзаголовок'),
-    openText: text(o, 'openText', 30, 'Текст кнопки на лутбоксе', { def: 'Открыть' }),
-    buttonText: text(o, 'buttonText', 40, 'Текст кнопки перехода', { def: 'Забрать бонус' }),
+    openText: text(o, 'openText', 30, 'Текст кнопки на лутбоксе', { def: defaults.openText }),
+    buttonText: text(o, 'buttonText', 40, 'Текст кнопки перехода', { def: defaults.buttonText }),
     terms: text(o, 'terms', 2000, 'Условия'),
     accent: color('accent', '#8b5cf6'),
     bg: color('bg', '#0d0b1a'),
@@ -133,6 +148,26 @@ function validateCampaign(input, slug, projects = {}) {
     bonuses,
   };
   return { campaign, errors };
+}
+
+// Body and slug for a language copy: same bonuses, links, design and texts (to be translated by hand);
+// button texts switch to the target language unless they were customised.
+function languageCopy(source, lang) {
+  const base = (source.group || source.slug).replace(/-(ru|en|pt|de)$/, '');
+  const from = LANG_DEFAULTS[source.lang || 'ru'];
+  const to = LANG_DEFAULTS[lang];
+  const { shortUrl, updatedAt, visits, ...rest } = source;
+  return {
+    slug: `${base}-${lang}`,
+    body: {
+      ...rest,
+      lang,
+      group: source.group || source.slug,
+      openText: !source.openText || source.openText === from.openText ? to.openText : source.openText,
+      buttonText: !source.buttonText || source.buttonText === from.buttonText ? to.buttonText : source.buttonText,
+      bonuses: source.bonuses.map(({ shortUrl: s, visits: v, ...b }) => b),
+    },
+  };
 }
 
 function osOf(ua = '') {
@@ -226,4 +261,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { LANG_DEFAULTS, languageCopy, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

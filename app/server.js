@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {
-  validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
+  LANG_DEFAULTS, languageCopy, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 
 const {
@@ -105,6 +105,26 @@ async function saveCampaign(slug, body) {
   campaigns[slug] = campaign;
   persist();
   return [200, campaign];
+}
+
+// Copies a campaign into the languages it does not have yet; every copy gets its own short links.
+async function createLanguageCopies(slug, langs) {
+  const src = campaigns[slug];
+  if (!src) return [404, { errors: ['Кампания не найдена'] }];
+  const group = src.group || src.slug;
+  if (!src.group) { src.group = group; persist(); }
+  const have = new Set(Object.values(campaigns).filter((c) => (c.group || c.slug) === group).map((c) => c.lang || 'ru'));
+  const created = [];
+  const failed = [];
+  for (const lang of new Set(Array.isArray(langs) ? langs : [])) {
+    if (!LANG_DEFAULTS[lang] || have.has(lang)) continue;
+    const copy = languageCopy(src, lang);
+    if (campaigns[copy.slug]) { failed.push(`${copy.slug}: адрес уже занят`); continue; }
+    const [status, out] = await saveCampaign(copy.slug, copy.body);
+    if (status === 200) created.push(copy.slug);
+    else failed.push(`${copy.slug}: ${out.errors.join('; ')}`);
+  }
+  return [200, { created, failed }];
 }
 
 // A changed template must reach Shlink, so links already sent in SMS lead to the new address.
@@ -208,6 +228,11 @@ const server = http.createServer(async (req, res) => {
       if (!authed(req)) return unauthorized(res);
       if (pathname === '/api/campaigns' && req.method === 'GET') {
         return send(res, 200, await Promise.all(Object.values(campaigns).map(withStats)));
+      }
+      const tr = pathname.match(/^\/api\/campaigns\/([^/]+)\/translations$/);
+      if (tr && req.method === 'POST') {
+        const [status, body] = await createLanguageCopies(decodeURIComponent(tr[1]), (await readJson(req, 10_000)).langs);
+        return send(res, status, body);
       }
       m = pathname.match(/^\/api\/campaigns\/([^/]+)$/);
       if (m && req.method === 'PUT') {

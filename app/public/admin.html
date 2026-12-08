@@ -125,6 +125,12 @@
   #errors { color: var(--err); white-space: pre-line; background: var(--err-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
   #errors:empty { display: none; }
 
+  .versions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ver { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: #fff; font-weight: 600; font-size: 13px; cursor: pointer; }
+  .ver.current { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); cursor: default; }
+  label.ver.missing { flex-direction: row; border-style: dashed; color: var(--muted); font-weight: 500; font-size: 13px; }
+  .ver.missing input { width: 15px; height: 15px; padding: 0; flex: none; }
+  .lang { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; background: #e8ebf3; color: #4a5263; vertical-align: 1px; }
   .empty { text-align: center; color: var(--muted); padding: 80px 20px; }
   .empty h2 { color: var(--ink); margin: 0 0 6px; font-size: 18px; }
 
@@ -245,12 +251,25 @@
             <div class="grid">
               <label>Адрес кампании (slug)<input name="slug" required placeholder="rox-pl-dec"></label>
               <label>Проект<select name="project"></select></label>
+              <label>Язык лендинга
+                <select name="lang">
+                  <option value="ru">RU — русский</option>
+                  <option value="en">EN — английский</option>
+                  <option value="pt">PT — португальский (Бразилия)</option>
+                  <option value="de">DE — немецкий</option>
+                </select>
+              </label>
               <label class="check" style="align-self:end;height:36px"><input type="checkbox" name="active" checked> Кампания активна</label>
               <label>utm_source<input name="utmSource" placeholder="tm"></label>
               <label>utm_medium<input name="utmMedium" placeholder="sms"></label>
               <label>utm_campaign<input name="utmCampaign" placeholder="freespins"></label>
               <div class="span-all" id="campaignLinks"></div>
             </div>
+          </section>
+
+          <section class="card" id="versionsCard">
+            <h2>Языковые версии <small>копия кампании на другом языке: бонусы, промокоды, ссылки и оформление переносятся, тексты нужно перевести</small></h2>
+            <div id="versions"></div>
           </section>
 
           <section class="card">

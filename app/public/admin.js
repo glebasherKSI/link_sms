@@ -21,6 +21,14 @@ const IMAGES = [
   ['logo', 'Логотип проекта'],
   ['background', 'Фон страницы (по умолчанию — градиент из цветов выше)'],
 ];
+// mirror of LANG_DEFAULTS in lib.js: button texts that follow the campaign language
+const LANGS = {
+  ru: { name: 'русский', openText: 'Открыть', buttonText: 'Забрать бонус' },
+  en: { name: 'английский', openText: 'Open', buttonText: 'Claim bonus' },
+  pt: { name: 'португальский', openText: 'Abrir', buttonText: 'Resgatar bônus' },
+  de: { name: 'немецкий', openText: 'Öffnen', buttonText: 'Bonus holen' },
+};
+const groupOf = (c) => c.group || c.slug;
 let campaigns = [];
 let projects = [];
 let current = null; // slug being edited; null = new campaign
@@ -149,6 +157,7 @@ function edit(c) {
     bonuses: [{}, {}, {}],
   };
   fillProjectSelect();
+  form.elements.lang.value = v.lang || 'ru';
   for (const f of ['slug', 'project', 'utmSource', 'utmMedium', 'utmCampaign', 'title', 'subtitle', 'openText', 'buttonText', 'terms', 'accent', 'bg']) {
     if (v[f] != null) form.elements[f].value = v[f];
   }
@@ -170,6 +179,7 @@ function edit(c) {
     ? el('div', { className: 'shortlink' }, 'Ссылка для рассылки:',
       el('a', { href: c.shortUrl, target: '_blank', rel: 'noopener', textContent: c.shortUrl }), copyButton(c.shortUrl))
     : el('p', { className: 'hint', textContent: c ? 'Shlink не подключён: короткая ссылка не создана.' : 'Короткая ссылка появится после сохранения.' }));
+  renderVersions(c);
   $('#delete').hidden = !c;
   $('#preview').hidden = !c;
   $('#statsTab').hidden = !c;
@@ -182,6 +192,8 @@ function collect() {
   const e = form.elements;
   const data = {
     active: e.active.checked,
+    lang: e.lang.value,
+    group: campaigns.find((c) => c.slug === current)?.group || '',
     project: e.project.value,
     utmSource: e.utmSource.value,
     utmMedium: e.utmMedium.value,
@@ -206,13 +218,65 @@ function collect() {
   return data;
 }
 
+// Language versions: switch to an existing one, or tick missing languages and create copies.
+function renderVersions(c) {
+  const box = $('#versions');
+  if (!c) {
+    box.replaceChildren(el('p', { className: 'hint', textContent: 'Сохраните кампанию — после этого здесь можно одним нажатием создать версии на других языках.' }));
+    return;
+  }
+  const family = campaigns.filter((x) => groupOf(x) === groupOf(c));
+  const byLang = Object.fromEntries(family.map((x) => [x.lang || 'ru', x]));
+  const missing = [];
+  const items = Object.keys(LANGS).map((lang) => {
+    const v = byLang[lang];
+    if (v) {
+      const b = el('button', { type: 'button', className: `ver${v.slug === c.slug ? ' current' : ''}` },
+        el('span', { className: 'lang', textContent: lang.toUpperCase() }), v.slug);
+      if (v.slug !== c.slug) b.addEventListener('click', () => edit(v));
+      return b;
+    }
+    const tick = el('input', { type: 'checkbox', value: lang, checked: true });
+    missing.push(tick);
+    return el('label', { className: 'ver missing' }, tick, el('span', { className: 'lang', textContent: lang.toUpperCase() }), `создать (${LANGS[lang].name})`);
+  });
+  const make = el('button', { type: 'button', className: 'btn primary sm', textContent: 'Создать копии' });
+  make.addEventListener('click', async () => {
+    const langs = missing.filter((x) => x.checked).map((x) => x.value);
+    if (!langs.length) return;
+    make.disabled = true;
+    make.textContent = 'Создаю…';
+    const r = await fetch(`/api/campaigns/${encodeURIComponent(c.slug)}/translations`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ langs }),
+    });
+    const body = await r.json().catch(() => ({ failed: [`Ошибка ${r.status}`] }));
+    await load();
+    edit(campaigns.find((x) => x.slug === c.slug));
+    const msg = [];
+    if (body.created?.length) msg.push(`Созданы: ${body.created.join(', ')}. Откройте каждую и переведите заголовок, бонусы, описания и условия.`);
+    if (body.failed?.length) msg.push(`Не удалось: ${body.failed.join('; ')}`);
+    $('#versions').append(el('p', { className: 'hint', style: `margin-top:10px;color:${body.failed?.length ? 'var(--err)' : 'var(--ok)'}`, textContent: msg.join(' ') }));
+  });
+  box.replaceChildren(el('div', { className: 'versions' }, ...items, missing.length ? make : null));
+}
+
+// switching the language swaps button texts that are still the defaults of the previous language
+form.elements.lang.addEventListener('change', () => {
+  const to = LANGS[form.elements.lang.value];
+  for (const f of ['openText', 'buttonText']) {
+    const input = form.elements[f];
+    if (!input.value || Object.values(LANGS).some((l) => l[f] === input.value)) input.value = to[f];
+  }
+});
+
 function renderList() {
   const q = $('#search').value.trim().toLowerCase();
   const projectName = (id) => projects.find((p) => p.id === id)?.name || '';
   const shown = campaigns.filter((c) => !q || [c.title, c.slug, projectName(c.project)].some((s) => s.toLowerCase().includes(q)));
   $('#list').replaceChildren(...shown.map((c) => {
     const b = el('button', { type: 'button' },
-      el('span', { className: 't' }, el('span', { className: `dot${c.active ? '' : ' off'}` }), c.title),
+      el('span', { className: 't' }, el('span', { className: `dot${c.active ? '' : ' off'}` }),
+        el('span', { className: 'lang', textContent: (c.lang || 'ru').toUpperCase() }), c.title),
       el('span', { className: 'm', textContent: [c.slug, projectName(c.project), c.visits != null ? `${fmt(c.visits)} перех.` : ''].filter(Boolean).join(' · ') }));
     b.setAttribute('aria-current', String(c.slug === current));
     b.addEventListener('click', () => edit(c));
@@ -225,7 +289,12 @@ async function load() {
   const [rc, rp] = await Promise.all([fetch('/api/campaigns'), fetch('/api/projects')]);
   campaigns = rc.ok ? await rc.json() : [];
   projects = rp.ok ? await rp.json() : [];
-  campaigns.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  // language versions stay next to each other: groups by their latest change, then RU, EN, PT, DE
+  const latest = {};
+  for (const c of campaigns) latest[groupOf(c)] = [latest[groupOf(c)] || '', c.updatedAt || ''].sort().pop();
+  const order = Object.keys(LANGS);
+  campaigns.sort((a, b) => latest[groupOf(b)].localeCompare(latest[groupOf(a)]) || groupOf(a).localeCompare(groupOf(b))
+    || order.indexOf(a.lang || 'ru') - order.indexOf(b.lang || 'ru'));
   projects.sort((a, b) => a.name.localeCompare(b.name));
   renderList();
   renderProjects();

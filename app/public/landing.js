@@ -10,6 +10,36 @@ const app = document.getElementById('app');
 // default lootbox colours, in order; a bonus colour from the admin wins
 const PALETTE = ['#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899', '#22c55e', '#3b82f6'];
 
+// Interface texts per campaign language; campaign texts themselves come from the admin.
+const I18N = {
+  ru: {
+    offer: 'Персональное предложение', choose: 'Выберите свой бонус', yours: 'Ваш бонус', open: 'Открыть', claim: 'Забрать бонус',
+    how: 'Как получить бонус', step1: 'Выберите лутбокс с бонусом, который нравится', step2: 'Откройте его — промокод появится сразу',
+    step3: 'Перейдите на сайт и активируйте бонус', terms: 'Условия акции', foot: '18+ · Играйте ответственно', opening: 'Открываем…',
+    code: 'Промокод', copy: 'копировать', copied: 'скопировано ✓', reserved: 'Бонус закреплён за вами', unavailable: 'Акция недоступна',
+  },
+  en: {
+    offer: 'Personal offer', choose: 'Choose your bonus', yours: 'Your bonus', open: 'Open', claim: 'Claim bonus',
+    how: 'How to get your bonus', step1: 'Pick the lootbox with the bonus you like', step2: 'Open it — your promo code appears instantly',
+    step3: 'Go to the site and activate your bonus', terms: 'Terms and conditions', foot: '18+ · Play responsibly', opening: 'Opening…',
+    code: 'Promo code', copy: 'copy', copied: 'copied ✓', reserved: 'This bonus is reserved for you', unavailable: 'This offer is not available',
+  },
+  pt: {
+    offer: 'Oferta exclusiva', choose: 'Escolha seu bônus', yours: 'Seu bônus', open: 'Abrir', claim: 'Resgatar bônus',
+    how: 'Como receber seu bônus', step1: 'Escolha a caixa com o bônus que você preferir', step2: 'Abra — o código promocional aparece na hora',
+    step3: 'Acesse o site e ative seu bônus', terms: 'Termos e condições', foot: '18+ · Jogue com responsabilidade', opening: 'Abrindo…',
+    code: 'Código promocional', copy: 'copiar', copied: 'copiado ✓', reserved: 'Este bônus está reservado para você', unavailable: 'Oferta indisponível',
+  },
+  de: {
+    offer: 'Persönliches Angebot', choose: 'Wähle deinen Bonus', yours: 'Dein Bonus', open: 'Öffnen', claim: 'Bonus holen',
+    how: 'So erhältst du deinen Bonus', step1: 'Wähle die Lootbox mit dem Bonus, der dir gefällt', step2: 'Öffne sie – dein Promocode erscheint sofort',
+    step3: 'Gehe auf die Website und aktiviere deinen Bonus', terms: 'Teilnahmebedingungen', foot: '18+ · Spiele verantwortungsbewusst', opening: 'Wird geöffnet…',
+    code: 'Promocode', copy: 'kopieren', copied: 'kopiert ✓', reserved: 'Dieser Bonus ist für dich reserviert', unavailable: 'Dieses Angebot ist nicht verfügbar',
+  },
+};
+// before the campaign is loaded (e.g. "not available") the phone language is the best guess
+let t = I18N[(navigator.language || '').slice(0, 2)] || I18N.en;
+
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...kids.filter((k) => k != null && k !== ''));
@@ -40,9 +70,9 @@ const ICONS = {
     <text x='32' y='42' text-anchor='middle' font-family='Arial Black,Arial,sans-serif' font-weight='900' font-size='26' fill='#fff'>%</text>`),
 };
 const iconFor = (b) => b.image || ICONS[
-  /фрис|спин|spin|\bfs\b/i.test(b.label) ? 'spins'
-    : /%|депоз|deposit/i.test(b.label) ? 'percent'
-      : /кэшб|кешб|cash|€|\$|₽|руб|eur|usd|деньг|бал/i.test(b.label) ? 'coins' : 'gift'];
+  /фрис|спин|spin|giro|rodada|freispiel|\bfs\b/i.test(b.label) ? 'spins'
+    : /%|депоз|deposit|depósito/i.test(b.label) ? 'percent'
+      : /кэшб|кешб|cash|reembolso|€|\$|₽|руб|eur|usd|деньг|бал/i.test(b.label) ? 'coins' : 'gift'];
 
 // Loot case artwork, static markup; the colour comes from the --c CSS variable of the parent.
 const caseSvg = (id) => `<svg viewBox="0 0 120 110" aria-hidden="true"><defs>
@@ -66,9 +96,11 @@ function caseArt(b, id) {
 fetch(`/api/public/${encodeURIComponent(slug)}`)
   .then((r) => (r.ok ? r.json() : Promise.reject()))
   .then(render)
-  .catch(() => app.replaceChildren(el('p', { className: 'msg', textContent: 'Акция недоступна' })));
+  .catch(() => app.replaceChildren(el('p', { className: 'msg', textContent: t.unavailable })));
 
 function render(c) {
+  t = I18N[c.lang] || I18N.ru;
+  document.documentElement.lang = c.lang === 'pt' ? 'pt-BR' : c.lang || 'ru';
   document.title = c.title;
   const root = document.documentElement.style;
   root.setProperty('--accent', c.accent);
@@ -85,7 +117,7 @@ function render(c) {
       el('span', { className: 'what' },
         el('span', { className: 'label', textContent: b.label }),
         b.note ? el('span', { className: 'note', textContent: b.note }) : null,
-        el('span', { className: 'go', textContent: c.openText || 'Открыть' })));
+        el('span', { className: 'go', textContent: c.openText || t.open })));
     card.style.setProperty('--c', colorOf(b, i));
     card.addEventListener('click', () => {
       try { localStorage.setItem(KEY, b.code); } catch { /* private mode */ }
@@ -98,19 +130,19 @@ function render(c) {
   app.replaceChildren(...[
     el('div', { className: 'top' },
       c.logo ? el('img', { className: 'logo', src: c.logo, alt: '' }) : el('span'),
-      el('span', { className: 'pill' }, el('span', { className: 'dot' }), 'Персональное предложение')),
+      el('span', { className: 'pill' }, el('span', { className: 'dot' }), t.offer)),
     el('header', { className: 'hero' },
       el('h1', { textContent: c.title }),
       c.subtitle ? el('p', { className: 'sub', textContent: c.subtitle }) : null),
-    el('div', { className: 'section-title', textContent: loots.length > 1 ? 'Выберите свой бонус' : 'Ваш бонус' }),
+    el('div', { className: 'section-title', textContent: loots.length > 1 ? t.choose : t.yours }),
     el('section', { className: 'loots' }, ...loots),
     el('section', { className: 'steps' },
-      el('h2', { textContent: 'Как получить бонус' }),
-      step(1, 'Выберите лутбокс с бонусом, который нравится'),
-      step(2, 'Откройте его — промокод появится сразу'),
-      step(3, 'Перейдите на сайт и активируйте бонус')),
-    c.terms ? el('details', { className: 'info' }, el('summary', { textContent: 'Условия акции' }), el('p', { textContent: c.terms })) : null,
-    el('p', { className: 'foot', textContent: '18+ · Играйте ответственно' }),
+      el('h2', { textContent: t.how }),
+      step(1, t.step1),
+      step(2, t.step2),
+      step(3, t.step3)),
+    c.terms ? el('details', { className: 'info' }, el('summary', { textContent: t.terms }), el('p', { textContent: c.terms })) : null,
+    el('p', { className: 'foot', textContent: t.foot }),
   ].filter(Boolean));
 
   // a bonus already chosen on this device is shown again instead of offering a second choice
@@ -125,21 +157,21 @@ function openCase(c, b, color, animate) {
   const art = caseArt(b, 'big');
   const prize = el('img', { className: 'prize', src: iconFor(b), alt: '' });
   const big = el('div', { className: 'big' }, el('div', { className: 'rays' }), art, prize);
-  const status = el('div', { className: 'status', textContent: 'Открываем…' });
+  const status = el('div', { className: 'status', textContent: t.opening });
 
-  const code = el('button', { className: 'code', type: 'button' }, el('small', { textContent: 'Промокод' }), el('b', { textContent: b.code }), el('small', { textContent: 'копировать' }));
+  const code = el('button', { className: 'code', type: 'button' }, el('small', { textContent: t.code }), el('b', { textContent: b.code }), el('small', { textContent: t.copy }));
   code.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(b.code); code.lastChild.textContent = 'скопировано ✓'; } catch { /* clipboard blocked */ }
+    try { await navigator.clipboard.writeText(b.code); code.lastChild.textContent = t.copied; } catch { /* clipboard blocked */ }
   });
-  const cta = el('a', { className: 'cta', href: goUrl(b), textContent: c.buttonText });
+  const cta = el('a', { className: 'cta', href: goUrl(b), textContent: c.buttonText || t.claim });
   const reveal = el('div', { className: 'reveal' },
-    el('span', { className: 'kicker', textContent: 'Ваш бонус' }),
+    el('span', { className: 'kicker', textContent: t.yours }),
     el('strong', { textContent: b.label }),
     b.note ? el('span', { className: 'note', textContent: b.note }) : null,
     code, cta,
-    el('span', { className: 'fine', textContent: 'Бонус закреплён за вами' }));
+    el('span', { className: 'fine', textContent: t.reserved }));
 
-  const stage = el('div', { className: 'stagebox', role: 'dialog', ariaModal: 'true', ariaLabel: 'Ваш бонус' },
+  const stage = el('div', { className: 'stagebox', role: 'dialog', ariaModal: 'true', ariaLabel: t.yours },
     el('div', { className: 'flash' }),
     el('div', { className: 'wrap' }, big, status, reveal));
   stage.style.setProperty('--c', color);
