@@ -1141,10 +1141,12 @@ function smsInfo(text) {
   return `${n} симв. · ${gsm ? 'латиница' : 'кириллица/юникод'} · ${n <= one ? 1 : Math.ceil(n / part)} SMS`;
 }
 const SAMPLE_LINK = 'https://gotzy.link/xxxxxxxx-xx';
+// the counter takes the longest project name, so no project goes over the limit
+const sampleBrand = () => projects.reduce((a, p) => (p.name.length > a.length ? p.name : a), '');
 for (const lang of LANG_ORDER) {
   const ta = $(`[name="sms_${lang}"]`);
   const info = $(`[data-sms="${lang}"]`);
-  const upd = () => { info.textContent = ta.value ? smsInfo(ta.value.replaceAll('{link}', SAMPLE_LINK)) : ''; };
+  const upd = () => { info.textContent = ta.value ? smsInfo(ta.value.replaceAll('{link}', SAMPLE_LINK).replaceAll('{brand}', sampleBrand())) : ''; };
   ta.addEventListener('input', upd);
 }
 

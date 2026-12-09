@@ -186,7 +186,7 @@ function planWave(body) {
   const senders = body.senders || {};
   const planned = bases.map((b) => {
     const template = String(texts[b.lang] || '');
-    const text = template.replaceAll('{link}', linkOf(b.version));
+    const text = template.replaceAll('{link}', linkOf(b.version)).replaceAll('{brand}', projects[b.campaign.project]?.name || '');
     const problems = [];
     if (!template.trim()) problems.push(`нет текста SMS для языка ${b.lang.toUpperCase()}`);
     else if (!template.includes('{link}')) problems.push('в тексте нет {link}');
