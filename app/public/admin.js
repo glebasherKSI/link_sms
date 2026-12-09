@@ -189,9 +189,11 @@ function edit(c) {
     projectName ? el('span', { className: 'pill', textContent: projectName }) : null,
     c.visits != null ? el('span', { textContent: `${fmt(c.visits)} переходов за всё время` }) : null,
   ] : [el('span', { textContent: 'заполните поля и сохраните' })]).filter(Boolean));
-  $('#campaignLinks').replaceChildren(c?.shortUrl
-    ? el('div', { className: 'shortlink' }, 'Ссылка для рассылки:',
-      el('a', { href: c.shortUrl, target: '_blank', rel: 'noopener', textContent: c.shortUrl }), copyButton(c.shortUrl))
+  // the mailing link is the lead version's: it serves every language
+  const link = c && (campaigns.find((x) => x.slug === groupOf(c)) || c).shortUrl;
+  $('#campaignLinks').replaceChildren(link
+    ? el('div', { className: 'shortlink' }, 'Ссылка для рассылки (одна на все языки):',
+      el('a', { href: link, target: '_blank', rel: 'noopener', textContent: link }), copyButton(link))
     : el('p', { className: 'hint', textContent: c ? 'Shlink не подключён: короткая ссылка не создана.' : 'Короткая ссылка появится после сохранения.' }));
   renderVersions(c);
   $('#delete').hidden = !c;
@@ -289,7 +291,12 @@ let listPage = 0;
 function renderList() {
   const q = $('#search').value.trim().toLowerCase();
   const projectName = (id) => projects.find((p) => p.id === id)?.name || '';
-  const found = campaigns.filter((c) => !q || [c.title, c.slug, projectName(c.project)].some((s) => s.toLowerCase().includes(q)));
+  // one row per campaign: its language versions share one link, the lead version stands for them
+  const families = new Map();
+  for (const c of campaigns) families.set(groupOf(c), [...(families.get(groupOf(c)) || []), c]);
+  const found = [...families.values()]
+    .filter((vs) => !q || vs.some((c) => [c.title, c.slug, projectName(c.project)].some((s) => s.toLowerCase().includes(q))))
+    .map((vs) => ({ ...(vs.find((c) => c.slug === groupOf(c)) || vs[0]), versions: vs }));
   const size = Number($('#listPageSize').value);
   const pages = Math.max(1, Math.ceil(found.length / size));
   listPage = Math.min(listPage, pages - 1);
@@ -298,12 +305,13 @@ function renderList() {
   $('#listPrev').disabled = listPage === 0;
   $('#listNext').disabled = listPage >= pages - 1;
   $('#list').replaceChildren(...shown.map((c) => {
+    const visits = c.versions.some((v) => v.visits != null) ? c.versions.reduce((s, v) => s + (v.visits || 0), 0) : null;
     const b = el('button', { type: 'button' },
-      el('span', { className: 't' }, el('span', { className: `dot${c.active ? '' : ' off'}` }),
-        el('span', { className: 'lang', textContent: (c.lang || 'ru').toUpperCase() }), c.title),
-      el('span', { className: 'm', textContent: [c.slug, projectName(c.project), c.visits != null ? `${fmt(c.visits)} перех.` : ''].filter(Boolean).join(' · ') }));
-    b.setAttribute('aria-current', String(c.slug === current));
-    b.addEventListener('click', () => edit(c));
+      el('span', { className: 't' }, el('span', { className: `dot${c.active ? '' : ' off'}` }), c.title),
+      el('span', { className: 'm' }, ...c.versions.map((v) => el('span', { className: 'lang', textContent: (v.lang || 'ru').toUpperCase() })),
+        ' ', [c.slug, projectName(c.project), visits != null ? `${fmt(visits)} перех.` : ''].filter(Boolean).join(' · ')));
+    b.setAttribute('aria-current', String(c.versions.some((v) => v.slug === current)));
+    b.addEventListener('click', () => edit(campaigns.find((v) => v.slug === c.slug)));
     return el('li', {}, b);
   }));
   if (!shown.length) $('#list').append(el('li', { className: 'none', textContent: q ? 'Ничего не найдено' : 'Кампаний пока нет' }));
