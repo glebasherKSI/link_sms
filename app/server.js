@@ -77,7 +77,16 @@ function segmentSummary(ds, rowIdx) {
   const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]);
   return { count: rowIdx.length, byProject: top(byProject), byCountry: top(byCountry) };
 }
-const segmentRowsCount = (s) => { try { return matchRows(loadDataset(s.datasetId), s.rules).length; } catch { return null; } };
+// Counted once and kept with the segment: a base is never changed after upload, and recounting all segments
+// on every admin load blocked the whole app (landing included) for tens of seconds.
+// shortcut: rules relative to today (last N days) keep the count of the day they were saved; the wave itself always reads live rows
+function segmentRowsCount(s) {
+  if (s.count == null) {
+    try { s.count = matchRows(loadDataset(s.datasetId), s.rules).length; } catch { return null; }
+    persist('segments.json', segments);
+  }
+  return s.count;
+}
 function persist(name = 'campaigns.json', data = campaigns) {
   const f = path.join(DATA_DIR, name);
   fs.writeFileSync(f + '.tmp', JSON.stringify(data));
@@ -508,7 +517,8 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (pathname === '/api/segments' && req.method === 'GET') {
-        return send(res, 200, Object.values(segments).map((s) => ({ ...s, count: segmentRowsCount(s) }))
+        for (const s of Object.values(segments)) segmentRowsCount(s);
+        return send(res, 200, Object.values(segments)
           .sort((a, b) => a.name.localeCompare(b.name)));
       }
       if (pathname === '/api/segments/preview' && req.method === 'POST') {
