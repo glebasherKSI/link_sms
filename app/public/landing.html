@@ -30,8 +30,9 @@
   .logo { max-height: 34px; max-width: 55%; }
   .hero { display: grid; gap: 10px; text-align: center; justify-items: center; }
   h1 { margin: 0; font-size: clamp(32px, 10vw, 48px); line-height: 1.02; font-weight: 900; letter-spacing: -.025em; text-wrap: balance;
-    background: linear-gradient(180deg, #fff 30%, color-mix(in srgb, var(--accent) 45%, #fff)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .sub { margin: 0; color: var(--muted); font-size: 17px; text-wrap: pretty; max-width: 40ch; }
+    background: linear-gradient(180deg, #fff 30%, color-mix(in srgb, var(--accent) 45%, #fff)); -webkit-background-clip: text; background-clip: text; color: transparent;
+    padding-bottom: .15em; margin-bottom: -.15em; } /* the gradient stops at the box: room for descenders of the last line */
+.sub { margin: 0; color: var(--muted); font-size: 17px; text-wrap: pretty; max-width: 40ch; }
 
   /* the single chest */
   /* clip, not hidden: a hidden box is still scrollable by focus(), which shifted the card sideways */
@@ -145,8 +146,9 @@
   @keyframes up { from { opacity: 0; translate: 0 16px; } }
   .reveal .kicker { font-size: 13px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
   .reveal strong { font-size: clamp(32px, 10vw, 44px); font-weight: 900; line-height: 1.03; letter-spacing: -.02em; text-wrap: balance;
-    background: linear-gradient(180deg, #fff 35%, color-mix(in srgb, var(--c) 50%, #fff)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .reveal .note { color: var(--muted); margin-top: -6px; }
+    background: linear-gradient(180deg, #fff 35%, color-mix(in srgb, var(--c) 50%, #fff)); -webkit-background-clip: text; background-clip: text; color: transparent;
+    padding-bottom: .15em; margin-bottom: -.15em; } /* the gradient stops at the box: room for descenders of the last line */
+.reveal .note { color: var(--muted); margin-top: -6px; }
   .code { display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 14px; border: 1px dashed #ffffff55; background: #ffffff10; color: inherit; font: inherit; cursor: pointer; }
   .code b { font: 800 18px/1 ui-monospace, Consolas, monospace; letter-spacing: .08em; }
   .code small { color: var(--muted); }
