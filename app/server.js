@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {
   COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
-  LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
+  allVisitCounts, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 const { openDraws } = require('./draws');
 
@@ -265,10 +265,25 @@ async function refreshMailings() {
   persist('mailings.json', mailings);
 }
 
-async function withStats(c) {
-  const stat = (s) => (shlink ? visitCount(shlink, s) : null);
-  const [visits, ...bonusVisits] = await Promise.all([stat(c.slug), ...c.bonuses.map((b) => stat(bonusSlug(c.slug, b.code)))]);
-  return { ...c, visits, bonuses: c.bonuses.map((b, i) => ({ ...b, visits: bonusVisits[i] })) };
+// Visit counts for the campaign list. Shlink takes seconds to count, so the list is served with the last
+// known counts and a refresh runs in the background (older than 30 s); only the very first load waits.
+let countsCache = { at: 0, counts: new Map() };
+let countsRefresh = null;
+async function visitCounts() {
+  if (!shlink) return new Map();
+  if (Date.now() - countsCache.at > 30_000 && !countsRefresh) {
+    countsRefresh = allVisitCounts(shlink)
+      .then((counts) => { countsCache = { at: Date.now(), counts }; })
+      .catch((e) => console.error('Shlink visits:', e.message))
+      .finally(() => { countsRefresh = null; });
+  }
+  if (!countsCache.at && countsRefresh) await countsRefresh;
+  return countsCache.counts;
+}
+
+function withStats(c, counts) {
+  const stat = (s) => counts.get(s) ?? null;
+  return { ...c, visits: stat(c.slug), bonuses: c.bonuses.map((b) => ({ ...b, visits: stat(bonusSlug(c.slug, b.code)) })) };
 }
 
 async function saveCampaign(slug, body) {
@@ -364,6 +379,7 @@ async function createForProjects(body) {
         ...copy, lang, group: base, project: pid, active: true,
         title: rename(copy.title), subtitle: rename(copy.subtitle), terms: rename(copy.terms),
         bonuses: copy.bonuses.map((b) => ({ ...b, url: '' })), // own links belong to the template's project
+        logo: pid === src.project ? copy.logo : '', // a logo is the template project's; others get their project theme
       });
       if (status === 200) created.push(slug);
       else failed.push(`${slug}: ${out.errors.join('; ')}`);
@@ -682,7 +698,8 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/campaigns')) {
       if (!authed(req)) return unauthorized(res);
       if (pathname === '/api/campaigns' && req.method === 'GET') {
-        return send(res, 200, await Promise.all(Object.values(campaigns).map(withStats)));
+        const counts = await visitCounts();
+        return send(res, 200, Object.values(campaigns).map((c) => withStats(c, counts)));
       }
       const tr = pathname.match(/^\/api\/campaigns\/([^/]+)\/translations$/);
       if (tr && req.method === 'POST') {

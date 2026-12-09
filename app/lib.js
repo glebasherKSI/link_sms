@@ -603,4 +603,20 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+// Visits of every short URL in a few paged calls (one call per short URL took ~40 s for 76 campaigns):
+// Map shortCode -> non-bot visits. Throws when Shlink fails, so the caller can fall back.
+async function allVisitCounts(cfg) {
+  const counts = new Map();
+  for (let page = 1, pages = 1; page <= pages; page++) {
+    const r = await fetch(`${cfg.base}/rest/v3/short-urls?itemsPerPage=500&page=${page}`, {
+      headers: { 'X-Api-Key': cfg.apiKey, Accept: 'application/json' },
+    });
+    if (!r.ok) throw new Error(`Shlink ${r.status}`);
+    const { shortUrls } = await r.json();
+    for (const u of shortUrls.data) counts.set(u.shortCode, u.visitsSummary?.nonBots ?? u.visitsSummary?.total ?? u.visitsCount ?? null);
+    pages = shortUrls.pagination?.pagesCount || 1;
+  }
+  return counts;
+}
+
+module.exports = { allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
