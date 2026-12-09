@@ -683,10 +683,11 @@ function renderDatasets() {
       if (!r.ok) alert(((await r.json().catch(() => ({}))).errors || [`Ошибка ${r.status}`]).join('; '));
       loadSegments();
     });
-    return el('tr', {}, el('td', { textContent: d.name }), el('td', { textContent: fmt(d.rows) }), el('td', { textContent: String(d.columns.length) }),
-      el('td', { textContent: new Date(d.uploadedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) }), el('td', {}, del));
+    const when = new Date(d.uploadedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+    return el('li', {}, el('b', { textContent: d.name }),
+      el('span', { className: 'meta', textContent: `${fmt(d.rows)} игроков · ${d.columns.length} колонок · ${when}` }), del);
   }));
-  if (!datasetsList.length) $('#datasetRows').append(el('tr', {}, el('td', { colSpan: 5, className: 'hint', textContent: 'Баз пока нет — загрузите выгрузку' })));
+  if (!datasetsList.length) $('#datasetRows').append(el('li', { className: 'hint', textContent: 'Баз пока нет — загрузите выгрузку' }));
   datasetOptions($('#splitDataset'), $('#splitDataset').value);
   splitColumns();
   if (!$('#segEditor').hidden) datasetOptions($('#segDataset'), $('#segDataset').value);
@@ -732,9 +733,19 @@ $('#dsUpload').addEventListener('click', () => {
 
 const ruleText = (r) => `${r.column} ${OP_LABELS[r.op] || r.op}${['empty', 'notempty'].includes(r.op) ? '' : ` ${Array.isArray(r.value) ? r.value.join(r.op === 'between' ? '…' : ', ') : r.value}`}`;
 
+let segPage = 0;
 function renderSegments() {
   const q = $('#segSearch').value.trim().toLowerCase();
-  const shown = segmentsList.filter((s) => !q || s.name.toLowerCase().includes(q));
+  const found = segmentsList.filter((s) => !q || s.name.toLowerCase().includes(q));
+  const size = Number($('#segPageSize').value);
+  const pages = Math.max(1, Math.ceil(found.length / size));
+  segPage = Math.min(segPage, pages - 1);
+  const shown = found.slice(segPage * size, (segPage + 1) * size);
+  $('#segRange').textContent = found.length ? `${fmt(segPage * size + 1)}–${fmt(segPage * size + shown.length)} из ${fmt(found.length)}` : '';
+  $('#segPage').textContent = `${segPage + 1} / ${pages}`;
+  $('#segPrev').disabled = segPage === 0;
+  $('#segNext').disabled = segPage >= pages - 1;
+  $('#segScroll').scrollTop = 0;
   $('#segmentRows').replaceChildren(...shown.map((s) => {
     const edit = el('button', { type: 'button', className: 'btn sm', textContent: 'Изменить' });
     edit.addEventListener('click', () => openSegment(s));
@@ -752,7 +763,10 @@ function renderSegments() {
   }));
   if (!shown.length) $('#segmentRows').append(el('tr', {}, el('td', { colSpan: 5, className: 'hint', textContent: q ? 'Ничего не найдено' : 'Сегментов пока нет' })));
 }
-$('#segSearch').addEventListener('input', renderSegments);
+$('#segSearch').addEventListener('input', () => { segPage = 0; renderSegments(); });
+$('#segPageSize').addEventListener('change', () => { segPage = 0; renderSegments(); });
+$('#segPrev').addEventListener('click', () => { segPage -= 1; renderSegments(); });
+$('#segNext').addEventListener('click', () => { segPage += 1; renderSegments(); });
 
 // One condition row: column, operator for its type, value control for operator + column values.
 function ruleRow(rule = {}) {

@@ -173,6 +173,31 @@
   table.projects td:nth-child(3) input { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
   #projectStatus { white-space: pre-line; margin-top: 12px; font-weight: 600; }
 
+  /* segments: the list on the left scrolls inside its own box, bases sit in a column on the right */
+  .wrap:has(#segmentsView:not([hidden])) { max-width: 1440px; }
+  .seg-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+  .seg-layout > div > .card:last-child { margin-bottom: 0; }
+  .seg-side { position: sticky; top: 0; }
+  .seg-side .grid { grid-template-columns: 1fr; }
+  .table-scroll { max-height: calc(100vh - 330px); min-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .table-scroll thead th { position: sticky; top: 0; background: var(--card); z-index: 1; padding-top: 10px; }
+  table.segments { width: 100%; border-collapse: collapse; }
+  table.segments th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 10px 10px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.segments td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13px; }
+  table.segments tbody tr:last-child td { border-bottom: 0; }
+  table.segments td:nth-child(1) { white-space: nowrap; font-weight: 600; }
+  table.segments td:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.segments th:nth-child(3) { text-align: right; }
+  table.segments td:nth-child(5) { width: 1%; white-space: nowrap; }
+  .pager { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+  .pager .grow { flex: 1; }
+  .pager select { width: auto; padding: 4px 8px; font-size: 13px; }
+  .ds-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+  .ds-list li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; font-size: 13px; }
+  .ds-list .meta { grid-column: 1; color: var(--muted); font-size: 12px; }
+  .ds-list button { grid-row: 1 / 3; grid-column: 2; }
+  @media (max-width: 1100px) { .seg-layout { grid-template-columns: 1fr; } .seg-side { position: static; } .table-scroll { max-height: 70vh; } }
+
   /* analytics */
   .stats-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
   .seg { display: inline-flex; background: #e9ebef; border-radius: 9px; padding: 3px; }
@@ -259,6 +284,8 @@
           <div class="head-actions"><button class="btn primary" type="button" id="segNew">+ Сегмент</button></div>
         </div>
 
+        <div class="seg-layout">
+        <div>
         <section class="card" id="segEditor" hidden>
           <h2 id="segEditorTitle">Новый сегмент</h2>
           <div class="grid">
@@ -278,24 +305,28 @@
         <section class="card">
           <h2>Сегменты <small>сегменты «проект · страна» создаются сами при загрузке базы; остальные — вручную</small></h2>
           <input id="segSearch" type="search" placeholder="Поиск: Rox, DE, VIP…" style="max-width:320px;margin-bottom:10px">
-          <table class="projects">
-            <thead><tr><th>Название</th><th>База</th><th>Игроков</th><th>Условия</th><th></th></tr></thead>
-            <tbody id="segmentRows"></tbody>
-          </table>
-          <details style="margin-top:12px">
-            <summary class="hint" style="cursor:pointer">Разбить базу по колонке — один сегмент на каждое значение</summary>
-            <div class="grid" style="margin-top:10px">
-              <label>База<select id="splitDataset"></select></label>
-              <label>Колонка<select id="splitColumn"></select></label>
-              <label>Приставка к названию<input id="splitPrefix" placeholder="необязательно"></label>
-            </div>
-            <button class="btn sm" type="button" id="splitRun" style="margin-top:10px">Разбить</button>
-            <span id="splitStatus" class="hint"></span>
-          </details>
+          <div class="table-scroll" id="segScroll">
+            <table class="segments">
+              <thead><tr><th>Название</th><th>База</th><th>Игроков</th><th>Условия</th><th></th></tr></thead>
+              <tbody id="segmentRows"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="segRange"></span>
+            <span class="grow"></span>
+            <label style="flex-direction:row;align-items:center;gap:6px;font-weight:500">по
+              <select id="segPageSize"><option>25</option><option selected>50</option><option>100</option></select></label>
+            <button class="btn sm" type="button" id="segPrev" aria-label="Предыдущая страница">‹ Назад</button>
+            <span id="segPage"></span>
+            <button class="btn sm" type="button" id="segNext" aria-label="Следующая страница">Вперёд ›</button>
+          </div>
         </section>
+        </div>
 
+        <div class="seg-side">
         <section class="card">
-          <h2>Базы игроков <small>CSV-выгрузка с разделителем «;». При загрузке отбрасываются e-mail, псевдоним, имя, фамилия, дата рождения и устройства</small></h2>
+          <h2>Базы игроков</h2>
+          <p class="hint" style="margin-bottom:10px">CSV-выгрузка с разделителем «;». При загрузке отбрасываются e-mail, псевдоним, имя, фамилия, дата рождения и устройства</p>
           <div class="grid">
             <label>Название базы<input id="dsName" maxlength="80" placeholder="Выгрузка 08.12"></label>
             <label>Файл<input type="file" id="dsFile" accept=".csv,text/csv"></label>
@@ -304,11 +335,21 @@
             <button class="btn" type="button" id="dsUpload">Загрузить</button>
             <span id="dsStatus" class="hint"></span>
           </div>
-          <table class="projects" style="margin-top:12px">
-            <thead><tr><th>База</th><th>Игроков</th><th>Колонок</th><th>Загружена</th><th></th></tr></thead>
-            <tbody id="datasetRows"></tbody>
-          </table>
+          <ul class="ds-list" id="datasetRows"></ul>
         </section>
+        <details class="card">
+          <summary style="cursor:pointer;font-weight:700">Разбить базу по колонке</summary>
+          <p class="hint" style="margin:8px 0 10px">Один сегмент на каждое значение колонки</p>
+          <div class="grid">
+            <label>База<select id="splitDataset"></select></label>
+            <label>Колонка<select id="splitColumn"></select></label>
+            <label>Приставка к названию<input id="splitPrefix" placeholder="необязательно"></label>
+          </div>
+          <button class="btn sm" type="button" id="splitRun" style="margin-top:10px">Разбить</button>
+          <span id="splitStatus" class="hint"></span>
+        </details>
+        </div>
+        </div>
       </section>
 
       <section id="mailingsView" hidden>
