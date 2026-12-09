@@ -154,6 +154,37 @@ function validateCampaign(input, slug, projects = {}) {
   return { campaign, errors };
 }
 
+// Reusable pieces for campaigns: a text template fills the landing texts, a bonus template adds one prize.
+function validateTemplate(input, id) {
+  const errors = [];
+  const o = input && typeof input === 'object' ? input : {};
+  const str = (field, max, label, required = false) => {
+    const v = o[field] ?? '';
+    if (typeof v !== 'string' || v.length > max) { errors.push(`${label}: строка до ${max} символов`); return ''; }
+    if (required && !v.trim()) errors.push(`${label}: обязательное поле`);
+    return v.trim();
+  };
+  if (!/^[\w-]{1,40}$/.test(id || '')) errors.push('Некорректный id шаблона');
+  const kind = o.kind === 'bonus' ? 'bonus' : 'text';
+  const lang = LANG_DEFAULTS[o.lang] ? o.lang : 'ru';
+  const base = { id, kind, lang, name: str('name', 60, 'Название шаблона', true) };
+  if (kind === 'text') {
+    return { template: { ...base, title: str('title', 100, 'Заголовок'), subtitle: str('subtitle', 300, 'Подзаголовок'),
+      openText: str('openText', 30, 'Текст кнопки на лутбоксе'), buttonText: str('buttonText', 40, 'Текст кнопки перехода'),
+      terms: str('terms', 2000, 'Условия') }, errors };
+  }
+  const code = str('code', 30, 'Промокод');
+  if (code && !CODE.test(code)) errors.push('Промокод: латиница, цифры, _ (до 30)');
+  const weight = o.weight == null || o.weight === '' ? 1 : Number(o.weight);
+  if (!Number.isInteger(weight) || weight < 1 || weight > 1000) errors.push('Вес — целое число от 1 до 1000');
+  const color = o.color || '';
+  if (color && !COLOR.test(color)) errors.push('Цвет в формате #rrggbb');
+  const image = typeof o.image === 'string' ? o.image : '';
+  if (image && !(image.length <= MAX_IMG && IMG_DATA.test(image)) && !(!image.startsWith('data:') && httpUrl(image))) errors.push('Иконка: png/jpg/webp/gif до ~1 МБ или http(s)-ссылка');
+  return { template: { ...base, code, label: str('label', 40, 'Название приза', true), note: str('note', 80, 'Описание'),
+    weight: Number.isInteger(weight) ? weight : 1, color, image }, errors };
+}
+
 // ---------- segments: player bases stored by column, rules over any column ----------
 
 // Minimal RFC 4180 reader (";" by default, quotes, newlines inside quotes); onRow(fields) per record.
@@ -542,4 +573,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

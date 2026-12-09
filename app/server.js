@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {
   COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
-  LANG_DEFAULTS, languageCopy, pickVersion, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
+  LANG_DEFAULTS, languageCopy, pickVersion, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 const { openDraws } = require('./draws');
 
@@ -37,6 +37,7 @@ const load = (name) => {
 };
 const campaigns = load('campaigns.json');
 const projects = load('projects.json');
+const templates = load('templates.json'); // reusable landing texts and prizes, applied in the campaign form
 // "campaign:recipient" -> prize code, in SQLite (the old draws.json is imported once)
 const draws = openDraws(path.join(DATA_DIR, 'draws.sqlite'), path.join(DATA_DIR, 'draws.json'));
 // mailings created in VivaSend (no phone numbers are kept, only counts), the stop-list, processed webhook ids
@@ -602,6 +603,26 @@ const server = http.createServer(async (req, res) => {
         for (const p of phones) stoplist.add(p);
         persist('stoplist.json', { phones: [...stoplist] });
         return send(res, 200, { count: stoplist.size, added: phones.length });
+      }
+    }
+
+    if (pathname.startsWith('/api/templates')) {
+      if (!authed(req)) return unauthorized(res);
+      if (pathname === '/api/templates' && req.method === 'GET') {
+        return send(res, 200, Object.values(templates).sort((a, b) => a.name.localeCompare(b.name)));
+      }
+      m = pathname.match(/^\/api\/templates\/([\w-]+)$/);
+      if (m && req.method === 'PUT') {
+        const { template, errors } = validateTemplate(await readJson(req, 2_000_000), m[1]);
+        if (errors.length) return send(res, 422, { errors });
+        templates[m[1]] = template;
+        persist('templates.json', templates);
+        return send(res, 200, template);
+      }
+      if (m && req.method === 'DELETE') {
+        delete templates[m[1]];
+        persist('templates.json', templates);
+        return send(res, 200, { ok: true });
       }
     }
 

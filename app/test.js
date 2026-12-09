@@ -5,8 +5,20 @@ const assert = require('node:assert');
 const {
   validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
   phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
-  encodeDataset, describeColumns, matchRows, cell, projectCountryPairs, pickVersion,
+  encodeDataset, describeColumns, matchRows, cell, projectCountryPairs, pickVersion, validateTemplate,
 } = require('./lib');
+
+test('templates: text and bonus templates validated, unknown fields dropped', () => {
+  const t = validateTemplate({ kind: 'text', name: 'Фриспины RU', lang: 'de', title: 'Hol dir', evil: '<x>' }, 'a1');
+  assert.deepStrictEqual(t.errors, []);
+  assert.strictEqual(t.template.lang, 'de');
+  assert.strictEqual(t.template.evil, undefined);
+  const b = validateTemplate({ kind: 'bonus', name: '25 FS', code: 'GIFT25', label: '25 фриспинов', weight: '3' }, 'b1');
+  assert.deepStrictEqual(b.errors, []);
+  assert.strictEqual(b.template.weight, 3);
+  const bad = validateTemplate({ kind: 'bonus', name: '', code: 'bad code', label: '', weight: 0, color: 'red', image: 'javascript:x' }, '../x');
+  assert.strictEqual(bad.errors.length, 7);
+});
 
 test('draws: SQLite store imports the old draws.json once, keeps prizes across reopen', () => {
   const fs = require('node:fs');

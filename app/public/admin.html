@@ -37,7 +37,10 @@
   /* sidebar */
   aside { background: var(--card); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   .side-head { padding: 14px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
-  #list { list-style: none; margin: 0; padding: 8px; overflow: auto; }
+  #list { list-style: none; margin: 0; padding: 8px; overflow: auto; flex: 1; }
+  .side-pager { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .side-pager #listRange { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
+  .side-pager select { width: auto; padding: 3px 6px; font-size: 12px; }
   #list button { width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px; cursor: pointer; display: grid; gap: 2px; }
   #list button:hover { background: #f5f6f8; }
   #list button[aria-current="true"] { background: var(--primary-soft); }
@@ -189,6 +192,8 @@
   table.segments td:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   table.segments th:nth-child(3) { text-align: right; }
   table.segments td:nth-child(5) { width: 1%; white-space: nowrap; }
+  table.segments.tpl :is(td, th):nth-child(3) { text-align: left; white-space: normal; }
+  table.segments.tpl td:nth-child(4) { color: var(--muted); }
   .pager { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
   .pager .grow { flex: 1; }
   .pager select { width: auto; padding: 4px 8px; font-size: 13px; }
@@ -252,9 +257,16 @@
     <div class="side-head">
       <button class="btn primary" id="new" type="button">+ Новая кампания</button>
       <button class="btn" id="bulkOpen" type="button">+ Кампании для проектов</button>
+      <button class="btn" id="tplOpen" type="button">Шаблоны текстов и бонусов</button>
       <input id="search" type="search" placeholder="Поиск по названию, slug, проекту" aria-label="Поиск кампании">
     </div>
     <ul id="list"></ul>
+    <div class="side-pager">
+      <button class="btn ghost sm" type="button" id="listPrev" aria-label="Предыдущая страница">‹</button>
+      <span id="listRange"></span>
+      <button class="btn ghost sm" type="button" id="listNext" aria-label="Следующая страница">›</button>
+      <select id="listPageSize" aria-label="Кампаний на странице"><option>25</option><option selected>50</option><option>100</option></select>
+    </div>
   </aside>
 
   <main>
@@ -465,6 +477,36 @@
         <div id="bulkResult"></div>
       </section>
 
+      <section id="tplView" hidden>
+        <div class="editor-head">
+          <div>
+            <h1>Шаблоны</h1>
+            <div class="sub"><span>настройте один раз — в кампании тексты подставляются выбором шаблона, призы добавляются из списка</span></div>
+          </div>
+          <div class="head-actions">
+            <button class="btn" type="button" id="tplNewText">+ Шаблон текста</button>
+            <button class="btn primary" type="button" id="tplNewBonus">+ Бонус</button>
+          </div>
+        </div>
+        <section class="card" id="tplEditor" hidden>
+          <h2 id="tplEditorTitle"></h2>
+          <div class="grid" id="tplFields"></div>
+          <div class="errors-box" id="tplErrors" hidden style="margin-top:12px"></div>
+          <div class="versions" style="margin-top:12px">
+            <button class="btn primary" type="button" id="tplSave">Сохранить шаблон</button>
+            <button class="btn ghost" type="button" id="tplCancel">Отмена</button>
+          </div>
+        </section>
+        <section class="card">
+          <h2>Шаблоны текста <small>заголовок, подзаголовок, кнопки и условия лендинга</small></h2>
+          <table class="segments tpl"><thead><tr><th>Название</th><th>Язык</th><th>Заголовок</th><th></th><th></th></tr></thead><tbody id="tplTextRows"></tbody></table>
+        </section>
+        <section class="card">
+          <h2>Бонусы <small>приз сундука: промокод, название, описание, вес, цвет и иконка; ссылка строится из проекта кампании</small></h2>
+          <table class="segments tpl"><thead><tr><th>Название</th><th>Язык</th><th>Приз</th><th>Промокод · вес</th><th></th></tr></thead><tbody id="tplBonusRows"></tbody></table>
+        </section>
+      </section>
+
       <form id="form" hidden novalidate>
         <div class="editor-head">
           <div>
@@ -513,6 +555,10 @@
 
           <section class="card">
             <h2>Тексты</h2>
+            <div class="versions" style="margin-bottom:12px">
+              <select id="textTplPick" aria-label="Заполнить тексты из шаблона" style="max-width:340px"></select>
+              <button class="btn ghost sm" type="button" id="textTplSave">Сохранить тексты как шаблон</button>
+            </div>
             <div class="grid">
               <label class="span-all">Заголовок<input name="title" required maxlength="100"></label>
               <label class="span-all">Подзаголовок<input name="subtitle" maxlength="300"></label>
@@ -534,7 +580,10 @@
           <section class="card">
             <h2>Призы сундука <small>от 2 до 6; выпадает один, случайно по весам. Шанс = вес / сумма весов, он показывается в условиях на лендинге</small></h2>
             <div id="bonuses"></div>
-            <button class="btn" type="button" id="addBonus">+ Приз</button>
+            <div class="versions">
+              <button class="btn" type="button" id="addBonus">+ Приз</button>
+              <select id="bonusTplPick" aria-label="Добавить приз из шаблона" style="max-width:340px"></select>
+            </div>
           </section>
 
           <div class="savebar">

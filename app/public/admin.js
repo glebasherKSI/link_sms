@@ -31,6 +31,7 @@ const LANGS = {
 const groupOf = (c) => c.group || c.slug;
 let campaigns = [];
 let projects = [];
+let templates = []; // reusable texts (kind text) and prizes (kind bonus)
 let current = null; // slug being edited; null = new campaign
 let statsDays = 30;
 
@@ -158,6 +159,7 @@ function edit(c) {
   form.dataset.open = '1';
   $('#empty').hidden = true;
   $('#bulk').hidden = true;
+  $('#tplView').hidden = true;
   $('#errors').textContent = '';
   $('#status').textContent = '';
   const v = c || {
@@ -167,6 +169,7 @@ function edit(c) {
   };
   fillProjectSelect();
   form.elements.lang.value = v.lang || 'ru';
+  fillTemplatePickers();
   for (const f of ['slug', 'project', 'utmSource', 'utmMedium', 'utmCampaign', 'title', 'subtitle', 'openText', 'buttonText', 'terms', 'accent', 'bg']) {
     if (v[f] != null) form.elements[f].value = v[f];
   }
@@ -272,6 +275,7 @@ function renderVersions(c) {
 
 // switching the language swaps button texts that are still the defaults of the previous language
 form.elements.lang.addEventListener('change', () => {
+  fillTemplatePickers();
   const to = LANGS[form.elements.lang.value];
   for (const f of ['openText', 'buttonText']) {
     const input = form.elements[f];
@@ -279,10 +283,18 @@ form.elements.lang.addEventListener('change', () => {
   }
 });
 
+let listPage = 0;
 function renderList() {
   const q = $('#search').value.trim().toLowerCase();
   const projectName = (id) => projects.find((p) => p.id === id)?.name || '';
-  const shown = campaigns.filter((c) => !q || [c.title, c.slug, projectName(c.project)].some((s) => s.toLowerCase().includes(q)));
+  const found = campaigns.filter((c) => !q || [c.title, c.slug, projectName(c.project)].some((s) => s.toLowerCase().includes(q)));
+  const size = Number($('#listPageSize').value);
+  const pages = Math.max(1, Math.ceil(found.length / size));
+  listPage = Math.min(listPage, pages - 1);
+  const shown = found.slice(listPage * size, (listPage + 1) * size);
+  $('#listRange').textContent = found.length ? `${listPage * size + 1}–${listPage * size + shown.length} из ${found.length}` : '';
+  $('#listPrev').disabled = listPage === 0;
+  $('#listNext').disabled = listPage >= pages - 1;
   $('#list').replaceChildren(...shown.map((c) => {
     const b = el('button', { type: 'button' },
       el('span', { className: 't' }, el('span', { className: `dot${c.active ? '' : ' off'}` }),
@@ -296,9 +308,11 @@ function renderList() {
 }
 
 async function load() {
-  const [rc, rp] = await Promise.all([fetch('/api/campaigns'), fetch('/api/projects')]);
+  const [rc, rp, rt] = await Promise.all([fetch('/api/campaigns'), fetch('/api/projects'), fetch('/api/templates')]);
   campaigns = rc.ok ? await rc.json() : [];
   projects = rp.ok ? await rp.json() : [];
+  templates = rt.ok ? await rt.json() : [];
+  fillTemplatePickers();
   // language versions stay next to each other: groups by their latest change, then RU, EN, PT, DE
   const latest = {};
   for (const c of campaigns) latest[groupOf(c)] = [latest[groupOf(c)] || '', c.updatedAt || ''].sort().pop();
@@ -325,6 +339,7 @@ form.addEventListener('submit', async (ev) => {
     $('#errors').scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
+  listPage = 0; // the saved campaign moves to the top of the list
   await load();
   edit(campaigns.find((c) => c.slug === slug));
   $('#status').textContent = 'Сохранено ✓';
@@ -342,6 +357,7 @@ function openBulk() {
   delete form.dataset.open;
   form.hidden = true;
   $('#empty').hidden = true;
+  $('#tplView').hidden = true;
   $('#bulk').hidden = false;
   $('#bulkErrors').hidden = true;
   $('#bulkResult').replaceChildren();
@@ -379,6 +395,121 @@ function renderBulk() {
 }
 
 $('#bulkOpen').addEventListener('click', openBulk);
+
+// ---------- templates: landing texts and prizes set up once, used in any campaign ----------
+
+const TEXT_FIELDS = [['title', 'Заголовок', 100, true], ['subtitle', 'Подзаголовок', 300, true], ['openText', 'Кнопка открытия сундука', 30],
+  ['buttonText', 'Кнопка перехода', 40], ['terms', 'Условия акции', 2000, true]];
+const BONUS_FIELDS = [['label', 'Название приза', 40], ['note', 'Описание', 80], ['code', 'Промокод', 30], ['weight', 'Вес (шанс)', 4], ['color', 'Цвет #rrggbb', 7]];
+let tplEditing = null; // { id, kind }
+
+// Pickers in the campaign form: the campaign's language first, then the others.
+function fillTemplatePickers() {
+  const lang = form.elements.lang.value || 'ru';
+  const fill = (select, kind, first) => {
+    const list = templates.filter((t) => t.kind === kind).sort((a, b) => (b.lang === lang) - (a.lang === lang));
+    select.replaceChildren(el('option', { value: '', textContent: list.length ? first : `${first} — шаблонов пока нет` }),
+      ...list.map((t) => el('option', { value: t.id, textContent: `${t.lang.toUpperCase()} · ${t.name}` })));
+  };
+  fill($('#textTplPick'), 'text', 'Заполнить тексты из шаблона…');
+  fill($('#bonusTplPick'), 'bonus', '+ Приз из шаблона…');
+}
+
+$('#textTplPick').addEventListener('change', (ev) => {
+  const t = templates.find((x) => x.id === ev.target.value);
+  ev.target.value = '';
+  if (!t) return;
+  for (const [f] of TEXT_FIELDS) if (t[f]) form.elements[f].value = t[f];
+  if (t.lang !== form.elements.lang.value) $('#status').textContent = `Шаблон на ${t.lang.toUpperCase()}, а кампания на ${form.elements.lang.value.toUpperCase()}`;
+});
+$('#bonusTplPick').addEventListener('change', (ev) => {
+  const t = templates.find((x) => x.id === ev.target.value);
+  ev.target.value = '';
+  if (!t) return;
+  if ($$('#bonuses .bonus').length >= 6) { alert('В сундуке уже 6 призов — это максимум'); return; }
+  addBonus({ code: t.code, label: t.label, note: t.note, weight: t.weight, color: t.color, image: t.image });
+  updatePreview();
+});
+$('#textTplSave').addEventListener('click', () => {
+  const e = form.elements;
+  openTemplates();
+  editTemplate({ kind: 'text', lang: e.lang.value, name: e.title.value.slice(0, 60),
+    ...Object.fromEntries(TEXT_FIELDS.map(([f]) => [f, e[f].value])) });
+});
+
+function openTemplates() {
+  current = null;
+  delete form.dataset.open;
+  form.hidden = true;
+  $('#empty').hidden = true;
+  $('#bulk').hidden = true;
+  $('#tplView').hidden = false;
+  $('#tplEditor').hidden = true;
+  renderList();
+  renderTemplates();
+}
+
+function renderTemplates() {
+  const row = (t, cells) => {
+    const edit = el('button', { type: 'button', className: 'btn sm', textContent: 'Изменить' });
+    edit.addEventListener('click', () => editTemplate(t));
+    const del = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Удалить' });
+    del.addEventListener('click', async () => {
+      if (!confirm(`Удалить шаблон «${t.name}»? Кампании, где он уже использован, не изменятся.`)) return;
+      await fetch(`/api/templates/${t.id}`, { method: 'DELETE' });
+      await load();
+      renderTemplates();
+    });
+    return el('tr', {}, el('td', { textContent: t.name }), el('td', {}, el('span', { className: 'lang', textContent: t.lang.toUpperCase() })),
+      ...cells, el('td', {}, edit, ' ', del));
+  };
+  const none = (text) => el('tr', {}, el('td', { colSpan: 5, className: 'hint', textContent: text }));
+  const texts = templates.filter((t) => t.kind === 'text');
+  const bonuses = templates.filter((t) => t.kind === 'bonus');
+  $('#tplTextRows').replaceChildren(...(texts.length ? texts.map((t) => row(t, [el('td', { textContent: t.title || '—' }), el('td')]))
+    : [none('Шаблонов текста пока нет')]));
+  $('#tplBonusRows').replaceChildren(...(bonuses.length ? bonuses.map((t) => row(t, [
+    el('td', {}, t.color ? el('span', { style: `display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:${t.color}` }) : '', t.label, t.note ? el('span', { className: 'hint', textContent: ` · ${t.note}` }) : ''),
+    el('td', { textContent: [t.code || 'без промокода', `вес ${t.weight}`].join(' · ') }),
+  ])) : [none('Бонусов пока нет')]));
+}
+
+function editTemplate(t) {
+  tplEditing = { id: t.id || crypto.randomUUID(), kind: t.kind };
+  const bonus = t.kind === 'bonus';
+  $('#tplEditorTitle').textContent = `${t.id ? 'Шаблон' : 'Новый шаблон'} ${bonus ? 'бонуса' : 'текста'}`;
+  const langSelect = el('select', { name: 'lang' }, ...Object.entries(LANGS).map(([k, l]) => el('option', { value: k, textContent: `${k.toUpperCase()} — ${l.name}` })));
+  langSelect.value = t.lang || 'ru';
+  const field = ([name, label, max, wide]) => el('label', { className: wide ? 'span-all' : '' }, label,
+    name === 'terms' ? el('textarea', { name, maxLength: max, value: t[name] || '' })
+      : el('input', { name, maxLength: max, value: t[name] ?? (name === 'weight' ? '1' : ''), ...(name === 'weight' ? { type: 'number', min: 1, max: 1000 } : {}) }));
+  $('#tplFields').replaceChildren(el('label', {}, 'Название шаблона', el('input', { name: 'name', maxLength: 60, value: t.name || '' })),
+    el('label', {}, 'Язык', langSelect), ...(bonus ? BONUS_FIELDS : TEXT_FIELDS).map(field));
+  if (bonus) imageField($('#tplFields'), 'image', 'Иконка приза (пусто — подберётся по названию)', t.image || '');
+  $('#tplErrors').hidden = true;
+  $('#tplEditor').hidden = false;
+  $('#tplEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+$('#tplSave').addEventListener('click', async () => {
+  const data = { kind: tplEditing.kind };
+  for (const x of $$('#tplFields [name]')) data[x.name] = x.value;
+  if (tplEditing.kind === 'bonus') data.image = imageValue($('#tplFields'), 'image');
+  const r = await fetch(`/api/templates/${tplEditing.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  if (!r.ok) {
+    $('#tplErrors').hidden = false;
+    $('#tplErrors').textContent = (body.errors || []).join('\n');
+    return;
+  }
+  $('#tplEditor').hidden = true;
+  await load();
+  renderTemplates();
+});
+$('#tplCancel').addEventListener('click', () => { $('#tplEditor').hidden = true; });
+$('#tplOpen').addEventListener('click', openTemplates);
+$('#tplNewText').addEventListener('click', () => editTemplate({ kind: 'text', lang: 'ru' }));
+$('#tplNewBonus').addEventListener('click', () => editTemplate({ kind: 'bonus', lang: 'ru' }));
 for (const id of ['#bulkFrom', '#bulkLangs']) $(id).addEventListener('change', renderBulk);
 for (const id of ['#bulkSuffix', '#bulkSearch']) $(id).addEventListener('input', renderBulk);
 $('#bulkFree').addEventListener('click', () => {
@@ -408,7 +539,10 @@ $('#bulkCreate').addEventListener('click', async () => {
     ].filter(Boolean));
   } else renderBulk();
 });
-$('#search').addEventListener('input', renderList);
+$('#search').addEventListener('input', () => { listPage = 0; renderList(); });
+$('#listPageSize').addEventListener('change', () => { listPage = 0; renderList(); });
+$('#listPrev').addEventListener('click', () => { listPage -= 1; renderList(); $('#list').scrollTop = 0; });
+$('#listNext').addEventListener('click', () => { listPage += 1; renderList(); $('#list').scrollTop = 0; });
 $('#addBonus').addEventListener('click', () => { addBonus(); updatePreview(); });
 $('#preview').addEventListener('click', () => window.open(`/c/${current}?lang=${form.elements.lang.value}`, '_blank', 'noopener'));
 $('#delete').addEventListener('click', async () => {
