@@ -401,20 +401,46 @@ let tplEditing = null; // { id, kind }
 function fillTemplatePickers() {
   const lang = form.elements.lang.value || 'ru';
   const fill = (select, kind, first) => {
-    const list = templates.filter((t) => t.kind === kind).sort((a, b) => (b.lang === lang) - (a.lang === lang));
+    const has = (t) => (t.langs ? !!t.langs[lang] : t.lang === lang);
+    const list = templates.filter((t) => t.kind === kind).sort((a, b) => has(b) - has(a));
     select.replaceChildren(el('option', { value: '', textContent: list.length ? first : `${first} — шаблонов пока нет` }),
-      ...list.map((t) => el('option', { value: t.id, textContent: `${t.lang.toUpperCase()} · ${t.name}` })));
+      ...list.map((t) => el('option', { value: t.id, textContent: `${tplLangs(t)} · ${t.name}` })));
   };
   fill($('#textTplPick'), 'text', 'Заполнить тексты из шаблона…');
   fill($('#bonusTplPick'), 'bonus', '+ Приз из шаблона…');
 }
 
-$('#textTplPick').addEventListener('change', (ev) => {
+const tplLangs = (t) => (t.langs ? Object.keys(t.langs) : [t.lang]).join(' ').toUpperCase();
+
+// A saved campaign gets the template in all its language versions (missing ones are created) on the server;
+// a new one only gets the texts of its language in the form.
+$('#textTplPick').addEventListener('change', async (ev) => {
   const t = templates.find((x) => x.id === ev.target.value);
   ev.target.value = '';
   if (!t) return;
-  for (const [f] of TEXT_FIELDS) if (t[f]) form.elements[f].value = t[f];
-  if (t.lang !== form.elements.lang.value) $('#status').textContent = `Шаблон на ${t.lang.toUpperCase()}, а кампания на ${form.elements.lang.value.toUpperCase()}`;
+  const lang = form.elements.lang.value;
+  if (!current) {
+    const texts = t.langs[lang];
+    if (!texts) { $('#status').textContent = `В шаблоне нет текстов на ${lang.toUpperCase()}`; return; }
+    for (const [f] of TEXT_FIELDS) if (texts[f]) form.elements[f].value = texts[f];
+    updatePreview();
+    return;
+  }
+  if (!confirm(`Заполнить тексты из шаблона «${t.name}» на языках ${tplLangs(t)}?\n\nНедостающие языковые версии будут созданы, все версии сохранятся сразу. Несохранённые правки в форме пропадут.`)) return;
+  $('#status').textContent = 'Применяю шаблон…';
+  const r = await fetch(`/api/campaigns/${encodeURIComponent(current)}/text-template`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id }),
+  });
+  const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  const slug = current;
+  await load();
+  edit(campaigns.find((c) => c.slug === slug));
+  const msg = [];
+  if (body.updated?.length) msg.push(`Тексты обновлены: ${body.updated.join(', ').toUpperCase()}.`);
+  if (body.created?.length) msg.push(`Созданы версии: ${body.created.join(', ')}.`);
+  $('#status').textContent = msg.join(' ');
+  const fail = [...(body.failed || []), ...(body.errors || [])];
+  $('#errors').textContent = fail.length ? `Не удалось: ${fail.join('\n')}` : '';
 });
 $('#bonusTplPick').addEventListener('change', (ev) => {
   const t = templates.find((x) => x.id === ev.target.value);
@@ -425,15 +451,19 @@ $('#bonusTplPick').addEventListener('change', (ev) => {
   updatePreview();
 });
 $('#textTplSave').addEventListener('click', () => {
+  // the form for this language, the saved texts of the other language versions
   const e = form.elements;
+  const own = campaigns.find((c) => c.slug === current);
+  const pick = (src) => Object.fromEntries(TEXT_FIELDS.map(([f]) => [f, src[f] || '']));
+  const langs = Object.fromEntries(own ? campaigns.filter((c) => groupOf(c) === groupOf(own)).map((c) => [c.lang || 'ru', pick(c)]) : []);
+  langs[e.lang.value] = pick(Object.fromEntries(TEXT_FIELDS.map(([f]) => [f, e[f].value])));
   openTemplates('text');
-  editTemplate({ kind: 'text', lang: e.lang.value, name: e.title.value.slice(0, 60),
-    ...Object.fromEntries(TEXT_FIELDS.map(([f]) => [f, e[f].value])) });
+  editTemplate({ kind: 'text', name: e.title.value.slice(0, 60), langs });
 });
 
 let tplKind = 'text'; // which template page is open
 const TPL_PAGES = {
-  text: ['Шаблоны текста', 'Заголовок, подзаголовок, кнопки и условия лендинга. В кампании: блок «Тексты» → «Заполнить тексты из шаблона…»', '+ Шаблон текста'],
+  text: ['Шаблоны текста', 'Заголовок, подзаголовок, кнопки и условия лендинга — сразу на всех нужных языках. В кампании: блок «Тексты» → «Заполнить тексты из шаблона…»: тексты разойдутся по всем языковым версиям.', '+ Шаблон текста'],
   bonus: ['Шаблоны бонусов', 'Приз сундука: промокод, название, описание, вес, цвет и иконка; ссылка строится из проекта кампании. В кампании: «+ Приз из шаблона…»', '+ Бонус'],
 };
 function openTemplates(kind) {
@@ -460,13 +490,13 @@ function renderTemplates() {
       await load();
       renderTemplates();
     });
-    return el('tr', {}, el('td', { textContent: t.name }), el('td', {}, el('span', { className: 'lang', textContent: t.lang.toUpperCase() })),
+    return el('tr', {}, el('td', { textContent: t.name }), el('td', {}, el('span', { className: 'lang', textContent: tplLangs(t) })),
       ...cells, el('td', {}, edit, ' ', del));
   };
   const none = (text) => el('tr', {}, el('td', { colSpan: 5, className: 'hint', textContent: text }));
   const texts = templates.filter((t) => t.kind === 'text');
   const bonuses = templates.filter((t) => t.kind === 'bonus');
-  $('#tplTextRows').replaceChildren(...(texts.length ? texts.map((t) => row(t, [el('td', { textContent: t.title || '—' }), el('td')]))
+  $('#tplTextRows').replaceChildren(...(texts.length ? texts.map((t) => row(t, [el('td', { textContent: (t.langs.ru || Object.values(t.langs)[0])?.title || '—' }), el('td')]))
     : [none('Шаблонов текста пока нет')]));
   $('#tplBonusRows').replaceChildren(...(bonuses.length ? bonuses.map((t) => row(t, [
     el('td', {}, t.color ? el('span', { style: `display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:${t.color}` }) : '', t.label, t.note ? el('span', { className: 'hint', textContent: ` · ${t.note}` }) : ''),
@@ -478,13 +508,22 @@ function editTemplate(t) {
   tplEditing = { id: t.id || crypto.randomUUID(), kind: t.kind };
   const bonus = t.kind === 'bonus';
   $('#tplEditorTitle').textContent = `${t.id ? 'Шаблон' : 'Новый шаблон'} ${bonus ? 'бонуса' : 'текста'}`;
-  const langSelect = el('select', { name: 'lang' }, ...Object.entries(LANGS).map(([k, l]) => el('option', { value: k, textContent: `${k.toUpperCase()} — ${l.name}` })));
-  langSelect.value = t.lang || 'ru';
-  const field = ([name, label, max, wide]) => el('label', { className: wide ? 'span-all' : '' }, label,
-    name === 'terms' ? el('textarea', { name, maxLength: max, value: t[name] || '' })
-      : el('input', { name, maxLength: max, value: t[name] ?? (name === 'weight' ? '1' : ''), ...(name === 'weight' ? { type: 'number', min: 1, max: 1000 } : {}) }));
-  $('#tplFields').replaceChildren(el('label', {}, 'Название шаблона', el('input', { name: 'name', maxLength: 60, value: t.name || '' })),
-    el('label', {}, 'Язык', langSelect), ...(bonus ? BONUS_FIELDS : TEXT_FIELDS).map(field));
+  const field = (src, prefix = '') => ([name, label, max, wide]) => el('label', { className: wide ? 'span-all' : '' }, label,
+    name === 'terms' ? el('textarea', { name: prefix + name, maxLength: max, value: src[name] || '' })
+      : el('input', { name: prefix + name, maxLength: max, value: src[name] ?? (name === 'weight' ? '1' : ''), ...(name === 'weight' ? { type: 'number', min: 1, max: 1000 } : {}) }));
+  const nameField = el('label', {}, 'Название шаблона', el('input', { name: 'name', maxLength: 60, value: t.name || '' }));
+  if (bonus) {
+    const langSelect = el('select', { name: 'lang' }, ...Object.entries(LANGS).map(([k, l]) => el('option', { value: k, textContent: `${k.toUpperCase()} — ${l.name}` })));
+    langSelect.value = t.lang || 'ru';
+    $('#tplFields').replaceChildren(nameField, el('label', {}, 'Язык', langSelect), ...BONUS_FIELDS.map(field(t)));
+  } else {
+    // one block per language; a language left empty is not in the template
+    const langs = t.langs || {};
+    $('#tplFields').replaceChildren(nameField, el('p', { className: 'hint span-all', textContent: 'Заполните языки, которые нужны. Пустой язык в шаблон не попадёт.' }),
+      ...Object.entries(LANGS).map(([k, l]) => el('details', { className: 'span-all tpl-lang', open: !!langs[k] || (k === 'ru' && !t.langs) },
+        el('summary', {}, el('span', { className: 'lang', textContent: k.toUpperCase() }), ` ${l.name}`),
+        el('div', { className: 'grid' }, ...TEXT_FIELDS.map(field(langs[k] || {}, `${k}.`))))));
+  }
   if (bonus) imageField($('#tplFields'), 'image', 'Иконка приза (пусто — подберётся по названию)', t.image || '');
   $('#tplErrors').hidden = true;
   $('#tplEditor').hidden = false;
@@ -493,8 +532,13 @@ function editTemplate(t) {
 
 $('#tplSave').addEventListener('click', async () => {
   const data = { kind: tplEditing.kind };
-  for (const x of $$('#tplFields [name]')) data[x.name] = x.value;
+  for (const x of $$('#tplFields [name]')) {
+    const [lang, f] = x.name.split('.');
+    if (f) (data.langs ||= {})[lang] = { ...data.langs?.[lang], [f]: x.value };
+    else data[x.name] = x.value;
+  }
   if (tplEditing.kind === 'bonus') data.image = imageValue($('#tplFields'), 'image');
+  else data.langs ||= {};
   const r = await fetch(`/api/templates/${tplEditing.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
   const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
   if (!r.ok) {
@@ -507,7 +551,7 @@ $('#tplSave').addEventListener('click', async () => {
   renderTemplates();
 });
 $('#tplCancel').addEventListener('click', () => { $('#tplEditor').hidden = true; });
-$('#tplNew').addEventListener('click', () => editTemplate({ kind: tplKind, lang: 'ru' }));
+$('#tplNew').addEventListener('click', () => editTemplate({ kind: tplKind }));
 $('#bulkFrom').addEventListener('change', renderBulk);
 for (const id of ['#bulkSuffix', '#bulkSearch']) $(id).addEventListener('input', renderBulk);
 $('#bulkFree').addEventListener('click', () => {

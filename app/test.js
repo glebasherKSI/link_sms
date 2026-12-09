@@ -11,8 +11,12 @@ const {
 test('templates: text and bonus templates validated, unknown fields dropped', () => {
   const t = validateTemplate({ kind: 'text', name: 'Фриспины RU', lang: 'de', title: 'Hol dir', evil: '<x>' }, 'a1');
   assert.deepStrictEqual(t.errors, []);
-  assert.strictEqual(t.template.lang, 'de');
+  assert.deepStrictEqual(Object.keys(t.template.langs), ['de']); // old one-language shape converted
+  assert.strictEqual(t.template.langs.de.title, 'Hol dir');
   assert.strictEqual(t.template.evil, undefined);
+  const multi = validateTemplate({ kind: 'text', name: 'Все', langs: { ru: { title: 'Привет' }, en: { title: 'Hi' }, pt: {}, xx: { title: 'x' } } }, 'm1');
+  assert.deepStrictEqual(Object.keys(multi.template.langs), ['ru', 'en']);
+  assert.strictEqual(validateTemplate({ kind: 'text', name: 'Пусто', langs: {} }, 'e1').errors.length, 1);
   const b = validateTemplate({ kind: 'bonus', name: '25 FS', code: 'GIFT25', label: '25 фриспинов', weight: '3' }, 'b1');
   assert.deepStrictEqual(b.errors, []);
   assert.strictEqual(b.template.weight, 3);

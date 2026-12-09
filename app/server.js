@@ -38,6 +38,7 @@ const load = (name) => {
 const campaigns = load('campaigns.json');
 const projects = load('projects.json');
 const templates = load('templates.json'); // reusable landing texts and prizes, applied in the campaign form
+for (const t of Object.values(templates)) if (t.kind === 'text' && !t.langs) templates[t.id] = validateTemplate(t, t.id).template;
 // "campaign:recipient" -> prize code, in SQLite (the old draws.json is imported once)
 const draws = openDraws(path.join(DATA_DIR, 'draws.sqlite'), path.join(DATA_DIR, 'draws.json'));
 // mailings created in VivaSend (no phone numbers are kept, only counts), the stop-list, processed webhook ids
@@ -311,6 +312,26 @@ async function createLanguageCopies(slug, langs) {
     else failed.push(`${copy.slug}: ${out.errors.join('; ')}`);
   }
   return [200, { created, failed }];
+}
+
+// A text template into every language version of the campaign: missing versions it has texts for are
+// created first, then each version gets the texts of its language.
+async function applyTextTemplate(slug, id) {
+  const t = templates[id];
+  if (!campaigns[slug]) return [404, { errors: ['Кампания не найдена'] }];
+  if (!t || t.kind !== 'text') return [404, { errors: ['Шаблон текста не найден'] }];
+  const [, made] = await createLanguageCopies(slug, Object.keys(t.langs));
+  const updated = [];
+  const failed = [...made.failed];
+  for (const v of versionsOf(campaigns[slug])) {
+    const texts = t.langs[v.lang || 'ru'];
+    if (!texts) continue;
+    const filled = Object.fromEntries(Object.entries(texts).filter(([, s]) => s)); // empty fields keep the campaign's own
+    const [status, out] = await saveCampaign(v.slug, { ...v, ...filled });
+    if (status === 200) updated.push(v.lang || 'ru');
+    else failed.push(`${v.slug}: ${out.errors.join('; ')}`);
+  }
+  return [200, { updated, created: made.created, failed }];
 }
 
 // One campaign per project from a template campaign, with the same language versions as the template:
@@ -664,6 +685,11 @@ const server = http.createServer(async (req, res) => {
       const tr = pathname.match(/^\/api\/campaigns\/([^/]+)\/translations$/);
       if (tr && req.method === 'POST') {
         const [status, body] = await createLanguageCopies(decodeURIComponent(tr[1]), (await readJson(req, 10_000)).langs);
+        return send(res, status, body);
+      }
+      const at = pathname.match(/^\/api\/campaigns\/([^/]+)\/text-template$/);
+      if (at && req.method === 'POST') {
+        const [status, body] = await applyTextTemplate(decodeURIComponent(at[1]), (await readJson(req, 10_000)).id);
         return send(res, status, body);
       }
       if (pathname === '/api/campaigns/for-projects' && req.method === 'POST') {

@@ -158,8 +158,8 @@ function validateCampaign(input, slug, projects = {}) {
 function validateTemplate(input, id) {
   const errors = [];
   const o = input && typeof input === 'object' ? input : {};
-  const str = (field, max, label, required = false) => {
-    const v = o[field] ?? '';
+  const str = (field, max, label, required = false, src = o) => {
+    const v = src[field] ?? '';
     if (typeof v !== 'string' || v.length > max) { errors.push(`${label}: строка до ${max} символов`); return ''; }
     if (required && !v.trim()) errors.push(`${label}: обязательное поле`);
     return v.trim();
@@ -167,12 +167,24 @@ function validateTemplate(input, id) {
   if (!/^[\w-]{1,40}$/.test(id || '')) errors.push('Некорректный id шаблона');
   const kind = o.kind === 'bonus' ? 'bonus' : 'text';
   const lang = LANG_DEFAULTS[o.lang] ? o.lang : 'ru';
-  const base = { id, kind, lang, name: str('name', 60, 'Название шаблона', true) };
+  const name = str('name', 60, 'Название шаблона', true);
   if (kind === 'text') {
-    return { template: { ...base, title: str('title', 100, 'Заголовок'), subtitle: str('subtitle', 300, 'Подзаголовок'),
-      openText: str('openText', 30, 'Текст кнопки на лутбоксе'), buttonText: str('buttonText', 40, 'Текст кнопки перехода'),
-      terms: str('terms', 2000, 'Условия') }, errors };
+    // texts per language; an old one-language template { lang, title, … } becomes { langs: { [lang]: … } }
+    const given = o.langs && typeof o.langs === 'object' ? o.langs : { [lang]: o };
+    const langs = {};
+    for (const l of Object.keys(LANG_DEFAULTS)) {
+      const src = given[l];
+      if (!src || typeof src !== 'object') continue;
+      const L = l.toUpperCase();
+      const texts = { title: str('title', 100, `${L}: Заголовок`, false, src), subtitle: str('subtitle', 300, `${L}: Подзаголовок`, false, src),
+        openText: str('openText', 30, `${L}: Текст кнопки на лутбоксе`, false, src), buttonText: str('buttonText', 40, `${L}: Текст кнопки перехода`, false, src),
+        terms: str('terms', 2000, `${L}: Условия`, false, src) };
+      if (Object.values(texts).some(Boolean)) langs[l] = texts;
+    }
+    if (!Object.keys(langs).length) errors.push('Заполните тексты хотя бы на одном языке');
+    return { template: { id, kind, name, langs }, errors };
   }
+  const base = { id, kind, lang, name };
   const code = str('code', 30, 'Промокод');
   if (code && !CODE.test(code)) errors.push('Промокод: латиница, цифры, _ (до 30)');
   const weight = o.weight == null || o.weight === '' ? 1 : Number(o.weight);
