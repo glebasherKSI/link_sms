@@ -288,6 +288,7 @@ form.elements.lang.addEventListener('change', () => {
 });
 
 let listPage = 0;
+const listPicked = new Set(); // groups ticked for deletion
 function renderList() {
   const q = $('#search').value.trim().toLowerCase();
   const projectName = (id) => projects.find((p) => p.id === id)?.name || '';
@@ -312,8 +313,11 @@ function renderList() {
         ' ', [c.slug, projectName(c.project), visits != null ? `${fmt(visits)} перех.` : ''].filter(Boolean).join(' · ')));
     b.setAttribute('aria-current', String(c.versions.some((v) => v.slug === current)));
     b.addEventListener('click', () => edit(campaigns.find((v) => v.slug === c.slug)));
-    return el('li', {}, b);
+    const tick = el('input', { type: 'checkbox', checked: listPicked.has(groupOf(c)), ariaLabel: `Выбрать «${c.title}»` });
+    tick.addEventListener('change', () => { (tick.checked ? listPicked.add(groupOf(c)) : listPicked.delete(groupOf(c))); renderListTools(shown); });
+    return el('li', {}, tick, b);
   }));
+  renderListTools(shown);
   if (!shown.length) $('#list').append(el('li', { className: 'none', textContent: q ? 'Ничего не найдено' : 'Кампаний пока нет' }));
 }
 
@@ -609,14 +613,54 @@ $('#listPrev').addEventListener('click', () => { listPage -= 1; renderList(); $(
 $('#listNext').addEventListener('click', () => { listPage += 1; renderList(); $('#list').scrollTop = 0; });
 $('#addBonus').addEventListener('click', () => { addBonus(); updatePreview(); });
 $('#preview').addEventListener('click', () => window.open(`/c/${current}?lang=${form.elements.lang.value}`, '_blank', 'noopener'));
+// A campaign is deleted with all its language versions: they share one link.
+async function deleteGroups(groups) {
+  const slugs = campaigns.filter((c) => groups.has(groupOf(c))).map((c) => c.slug);
+  const failed = [];
+  for (const s of slugs) {
+    const r = await fetch(`/api/campaigns/${encodeURIComponent(s)}`, { method: 'DELETE' });
+    if (!r.ok) failed.push(s);
+  }
+  if (slugs.includes(current)) {
+    current = null;
+    delete form.dataset.open;
+    form.hidden = true;
+    $('#empty').hidden = false;
+  }
+  for (const g of groups) listPicked.delete(g);
+  await load();
+  if (failed.length) alert(`Не удалось удалить: ${failed.join(', ')}`);
+}
+
 $('#delete').addEventListener('click', async () => {
-  if (!confirm(`Удалить кампанию «${current}»? Лендинг перестанет открываться. Ссылки и статистика в Shlink останутся.`)) return;
-  await fetch(`/api/campaigns/${encodeURIComponent(current)}`, { method: 'DELETE' });
-  current = null;
-  delete form.dataset.open;
-  form.hidden = true;
-  $('#empty').hidden = false;
-  load();
+  const c = campaigns.find((x) => x.slug === current);
+  const n = campaigns.filter((x) => groupOf(x) === groupOf(c)).length;
+  if (!confirm(`Удалить кампанию «${c.title}» на всех языках (${n} шт.)? Лендинг перестанет открываться. Ссылки и статистика в Shlink останутся.`)) return;
+  await deleteGroups(new Set([groupOf(c)]));
+});
+
+function renderListTools(shown) {
+  const n = listPicked.size;
+  $('#listPicked').textContent = n ? `выбрано: ${n}` : '';
+  $('#listDelete').disabled = !n;
+  $('#listAll').checked = shown.length > 0 && shown.every((c) => listPicked.has(groupOf(c)));
+}
+$('#listAll').addEventListener('change', (ev) => {
+  for (const li of $$('#list li')) {
+    const tick = $('input', li);
+    if (tick && tick.checked !== ev.target.checked) { tick.checked = ev.target.checked; tick.dispatchEvent(new Event('change')); }
+  }
+});
+$('#listDelete').addEventListener('click', async () => {
+  const groups = new Set(listPicked);
+  const titles = [...groups].map((g) => `${(campaigns.find((c) => c.slug === g) || campaigns.find((c) => groupOf(c) === g))?.title || ''} (${g})`);
+  const n = campaigns.filter((c) => groups.has(groupOf(c))).length;
+  const list = titles.slice(0, 15).join('\n') + (titles.length > 15 ? `\n… и ещё ${titles.length - 15}` : '');
+  if (!confirm(`Удалить ${groups.size} кампаний на всех языках (${n} версий)?\n\n${list}\n\nЛендинги перестанут открываться. Ссылки и статистика в Shlink останутся.`)) return;
+  $('#listDelete').disabled = true;
+  $('#listDelete').textContent = 'Удаляю…';
+  await deleteGroups(groups);
+  $('#listDelete').textContent = 'Удалить';
 });
 
 // ---------- analytics ----------
