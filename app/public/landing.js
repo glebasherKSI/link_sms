@@ -17,25 +17,25 @@ const I18N = {
     openChest: 'Открыть сундук', mayDrop: 'Что может выпасть', prizesInfo: 'Призы и шансы', close: 'Закрыть', chance: 'шанс',
     youGot: 'Вам выпало', yours: 'Ваш бонус', claim: 'Забрать бонус', terms: 'Условия акции',
     foot: '18+ · Играйте ответственно', opening: 'Открываем…', code: 'Промокод', copy: 'копировать', copied: 'скопировано ✓',
-    reserved: 'Бонус закреплён за вами', unavailable: 'Акция недоступна', error: 'Не получилось открыть, попробуйте ещё раз',
+    reserved: 'Бонус закреплён за вами', vpn: 'Сайт не открывается? Включите VPN и нажмите кнопку ещё раз — промокод сохранится.', unavailable: 'Акция недоступна', error: 'Не получилось открыть, попробуйте ещё раз',
   },
   en: {
     openChest: 'Open the chest', mayDrop: 'What you can win', prizesInfo: 'Prizes and odds', close: 'Close', chance: 'chance',
     youGot: 'You got', yours: 'Your bonus', claim: 'Claim bonus', terms: 'Terms and conditions',
     foot: '18+ · Play responsibly', opening: 'Opening…', code: 'Promo code', copy: 'copy', copied: 'copied ✓',
-    reserved: 'This bonus is reserved for you', unavailable: 'This offer is not available', error: 'Couldn’t open the chest, please try again',
+    reserved: 'This bonus is reserved for you', vpn: 'Site not opening? Turn on a VPN and tap the button again — your promo code is saved.', unavailable: 'This offer is not available', error: 'Couldn’t open the chest, please try again',
   },
   pt: {
     openChest: 'Abrir o baú', mayDrop: 'O que pode sair', prizesInfo: 'Prêmios e chances', close: 'Fechar', chance: 'chance',
     youGot: 'Você ganhou', yours: 'Seu bônus', claim: 'Resgatar bônus', terms: 'Termos e condições',
     foot: '18+ · Jogue com responsabilidade', opening: 'Abrindo…', code: 'Código promocional', copy: 'copiar', copied: 'copiado ✓',
-    reserved: 'Este bônus está reservado para você', unavailable: 'Oferta indisponível', error: 'Não foi possível abrir, tente novamente',
+    reserved: 'Este bônus está reservado para você', vpn: 'O site não abre? Ative uma VPN e toque no botão novamente — seu código fica salvo.', unavailable: 'Oferta indisponível', error: 'Não foi possível abrir, tente novamente',
   },
   de: {
     openChest: 'Truhe öffnen', mayDrop: 'Das kannst du gewinnen', prizesInfo: 'Preise und Chancen', close: 'Schließen', chance: 'Chance',
     youGot: 'Du hast gewonnen', yours: 'Dein Bonus', claim: 'Bonus holen', terms: 'Teilnahmebedingungen',
     foot: '18+ · Spiele verantwortungsbewusst', opening: 'Wird geöffnet…', code: 'Promocode', copy: 'kopieren', copied: 'kopiert ✓',
-    reserved: 'Dieser Bonus ist für dich reserviert', unavailable: 'Dieses Angebot ist nicht verfügbar', error: 'Öffnen fehlgeschlagen, bitte versuche es erneut',
+    reserved: 'Dieser Bonus ist für dich reserviert', vpn: 'Seite lädt nicht? Aktiviere ein VPN und tippe erneut auf den Button – dein Promocode bleibt gespeichert.', unavailable: 'Dieses Angebot ist nicht verfügbar', error: 'Öffnen fehlgeschlagen, bitte versuche es erneut',
   },
 };
 // before the campaign is loaded (e.g. "not available") the phone language is the best guess
@@ -294,7 +294,9 @@ function showResult(c, stage, wrap, b, animate) {
       el('strong', { textContent: b.label }),
       b.note ? el('span', { className: 'note', textContent: b.note }) : null,
       code, cta,
-      el('span', { className: 'fine', textContent: t.reserved })));
+      el('span', { className: 'fine', textContent: t.reserved }),
+      // casino domains are blocked in some countries; the link itself stays the same
+      el('p', { className: 'vpn', textContent: t.vpn })));
   cta.focus({ preventScroll: true });
   if (animate) confetti({ particleCount: 120, spread: 80, startVelocity: 42, origin: { y: 0.3 }, colors: [b.color, '#ffffff', '#ffc928'] });
 }
