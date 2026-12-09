@@ -67,8 +67,7 @@ const ICONS = {
     <rect x='11' y='29' width='42' height='28' rx='4' fill='url(#r)'/><rect x='7' y='21' width='50' height='12' rx='3' fill='url(#r)' stroke='#7a0b1c' stroke-opacity='.4'/>
     <rect x='28' y='21' width='8' height='36' fill='url(#g)'/><path d='M32 21c-5-11-19-12-17-3 1 5 11 4 17 3zm0 0c5-11 19-12 17-3-1 5-11 4-17 3z' fill='url(#g)' stroke='#a86c00' stroke-width='1'/>`),
   coins: svgUrl(`${coin(44)}${coin(36)}${coin(28)}<circle cx='44' cy='22' r='13' fill='url(#g)' stroke='#a86c00' stroke-width='1.5'/><circle cx='44' cy='22' r='9' fill='none' stroke='#a86c00' stroke-opacity='.6'/><path d='M44 15l2 4.6 5 .5-3.8 3.3 1.1 4.9L44 25.8 39.7 28.3l1.1-4.9-3.8-3.3 5-.5z' fill='#a86c00'/>`),
-  spins: svgUrl(`<circle cx='32' cy='32' r='26' fill='url(#g)' stroke='#a86c00' stroke-width='2'/><circle cx='32' cy='32' r='20' fill='none' stroke='#a86c00' stroke-opacity='.5' stroke-width='2' stroke-dasharray='4 3'/>
-    <text x='32' y='40' text-anchor='middle' font-family='Arial Black,Arial,sans-serif' font-weight='900' font-size='22' fill='#7a4a00'>FS</text>`),
+  spins: '/static/img/coin_fs.webp',
   percent: svgUrl(`<linearGradient id='p' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ff7ad9'/><stop offset='1' stop-color='#8b2fd6'/></linearGradient>
     <path d='M32 4l6 7 9-2 2 9 8 5-4 8 4 8-8 5-2 9-9-2-6 7-6-7-9 2-2-9-8-5 4-8-4-8 8-5 2-9 9 2z' fill='url(#p)' stroke='#fff' stroke-opacity='.6' stroke-width='1.5'/>
     <text x='32' y='42' text-anchor='middle' font-family='Arial Black,Arial,sans-serif' font-weight='900' font-size='26' fill='#fff'>%</text>`),
@@ -78,39 +77,34 @@ const iconFor = (b) => b.image || ICONS[
     : /%|депоз|deposit|depósito/i.test(b.label) ? 'percent'
       : /кэшб|кешб|cash|reembolso|€|\$|₽|руб|eur|usd|деньг|бал/i.test(b.label) ? 'coins' : 'gift'];
 
-// ---- "Treasure" chest from design/chests.js: .lid flies off, .beam shines out, .spark twinkles; colour via --c ----
-const mix = (p, w) => `color-mix(in srgb,var(--c) ${p}%,${w})`;
-const stop = (o, color, op = 1) => `<stop offset="${o}" style="stop-color:${color};stop-opacity:${op}"/>`;
+// ---- chest pictures (public/img): a closed and an open picture per colour; each visitor gets one colour at random ----
+const IMG = (name) => `/static/img/${name}.webp`;
+const CHESTS = [
+  { closed: 'chest_50', open: 'chest_open_base_purple', c: '#8b5cf6' },
+  { closed: 'chest_100', open: 'chest_open_base_green', c: '#22c55e' },
+  { closed: 'chest_150', open: 'chest_open_base', c: '#e0307a' },
+];
+// the same colour on every visit from this phone, like the prize
+const CHEST = (() => {
+  const key = `chest:${slug}`;
+  try {
+    const kept = CHESTS.find((x) => x.closed === localStorage.getItem(key));
+    if (kept) return kept;
+  } catch { /* private mode */ }
+  const pick = CHESTS[Math.floor(Math.random() * CHESTS.length)];
+  try { localStorage.setItem(key, pick.closed); } catch { /* private mode */ }
+  return pick;
+})();
 const star = (x, y, r) => `<path d="M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z"/>`;
-const chestSvg = (id) => `<svg viewBox="0 0 160 150" aria-hidden="true"><defs>
-  <linearGradient id="b${id}" x1="0" y1="0" x2="0" y2="1">${stop(0, mix(75, '#fff'))}${stop(1, mix(45, '#000'))}</linearGradient>
-  <linearGradient id="l${id}" x1="0" y1="0" x2="0" y2="1">${stop(0, mix(55, '#fff'))}${stop(1, mix(70, '#000'))}</linearGradient>
-  <linearGradient id="g${id}" x1="0" y1="0" x2="0" y2="1">${stop(0, '#fff4b8')}${stop(0.45, '#ffc928')}${stop(1, '#b97a00')}</linearGradient>
-  <linearGradient id="gm${id}" x1="0" y1="0" x2="1" y2="1">${stop(0, '#fff')}${stop(0.35, mix(60, '#fff'))}${stop(1, mix(60, '#000'))}</linearGradient>
-  <linearGradient id="bm${id}" x1="0" y1="1" x2="0" y2="0">${stop(0, mix(40, '#fff'), 0.95)}${stop(1, 'var(--c)', 0)}</linearGradient>
-  <clipPath id="lc${id}"><path d="M18 72V54C18 28 142 28 142 54V72Z"/></clipPath></defs>
-  <ellipse cx="80" cy="140" rx="60" ry="7" fill="#000" opacity=".45"/>
-  <path class="beam" d="M26 76L-8 -40H168L134 76Z" fill="url(#bm${id})"/>
-  <rect x="20" y="74" width="120" height="58" rx="6" fill="url(#b${id})"/>
-  <path d="M20 93H140M20 112H140" stroke="#00000055" stroke-width="1.5"/>
-  <rect x="30" y="74" width="12" height="58" fill="url(#g${id})"/><rect x="118" y="74" width="12" height="58" fill="url(#g${id})"/>
-  <g fill="#7a4a00"><circle cx="36" cy="84" r="1.8"/><circle cx="36" cy="122" r="1.8"/><circle cx="124" cy="84" r="1.8"/><circle cx="124" cy="122" r="1.8"/></g>
-  <rect x="15" y="127" width="130" height="9" rx="3" fill="url(#g${id})" stroke="#8a5a00"/>
-  <rect x="20" y="71.5" width="120" height="3.5" rx="1.75" fill="#fff" style="filter:drop-shadow(0 0 6px var(--c)) drop-shadow(0 0 2px #fff)"/>
-  <g class="lid">
-    <path d="M18 72V54C18 28 142 28 142 54V72Z" fill="url(#l${id})"/>
-    <g clip-path="url(#lc${id})"><rect x="30" y="20" width="12" height="60" fill="url(#g${id})"/><rect x="118" y="20" width="12" height="60" fill="url(#g${id})"/></g>
-    <path d="M44 41C62 35 98 35 116 41" stroke="#ffffff66" stroke-width="3" stroke-linecap="round" fill="none"/>
-    <rect x="15" y="63" width="130" height="9" rx="3" fill="url(#g${id})" stroke="#8a5a00"/>
-    <path d="M64 60H96V84Q96 97 80 104Q64 97 64 84Z" fill="url(#g${id})" stroke="#8a5a00" stroke-width="1.2"/>
-    <path d="M80 66L90 76L80 88L70 76Z" fill="url(#gm${id})" stroke="#ffffffaa"/>
-    <path d="M80 66L84 76L80 88" fill="#ffffff2e"/>
-    <circle cx="80" cy="94" r="2.6" fill="#5a3600"/><rect x="79" y="94" width="2" height="5" fill="#5a3600"/>
-  </g><g class="spark" fill="#fff">${star(18, 40, 6)}${star(146, 30, 5)}${star(150, 96, 4)}${star(10, 104, 3.5)}</g></svg>`;
+const SPARKS = `<svg viewBox="0 0 160 160" aria-hidden="true"><g class="spark" fill="#fff">${star(16, 34, 6)}${star(146, 26, 5)}${star(150, 100, 4)}${star(10, 108, 3.5)}</g></svg>`;
 
-function chestArt(id) {
-  const art = el('div', { className: 'case' });
-  art.insertAdjacentHTML('beforeend', chestSvg(id));
+// both pictures are in the page from the start, so the open one is already loaded when the chest opens
+function chestArt() {
+  const art = el('div', { className: 'case' },
+    el('img', { className: 'c-closed', src: IMG(CHEST.closed), alt: '' }),
+    el('img', { className: 'c-open', src: IMG(CHEST.open), alt: '' }));
+  art.style.setProperty('--c', CHEST.c);
+  art.insertAdjacentHTML('beforeend', SPARKS);
   return art;
 }
 
@@ -181,7 +175,7 @@ function render(c) {
   const chest = el('section', { className: 'chest' },
     el('div', { className: 'rays' }),
     infoBtn,
-    chestArt('main'),
+    chestArt(),
     open, error);
 
   // language switch: a link per language version, other params (r, utm) kept; the prize stays the same
@@ -255,7 +249,7 @@ async function openChest(c, win, animate) {
     return card;
   }));
   const reel = el('div', { className: 'reel', ariaHidden: 'true' }, strip, el('div', { className: 'marker' }));
-  const wrap = el('div', { className: 'wrap' }, status, chestArt('stage'), reel);
+  const wrap = el('div', { className: 'wrap' }, status, chestArt(), reel);
   const stage = el('div', { className: 'stage', role: 'dialog', ariaModal: 'true', ariaLabel: t.yours }, el('div', { className: 'flash' }), wrap);
   stage.style.setProperty('--c', c.accent);
   document.body.append(stage);

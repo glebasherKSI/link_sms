@@ -109,10 +109,14 @@ const STATIC = {
   '/static/landing.js': ['landing.js', 'text/javascript; charset=utf-8', false],
   '/static/vendor/confetti.module.mjs': ['vendor/confetti.module.mjs', 'text/javascript; charset=utf-8', false],
 };
+// landing pictures (chests, prize icons): every .webp in public/img
+for (const f of fs.readdirSync(path.join(PUB, 'img'))) if (/^[\w-]+\.webp$/.test(f)) STATIC[`/static/img/${f}`] = [`img/${f}`, 'image/webp', false];
 const CSP = "default-src 'self'; img-src 'self' data: https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
-  res.writeHead(status, { 'Content-Type': type, 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+  // pictures are cached by the phone for a day: ~60 KB each, the same for every visit
+  const cache = type.startsWith('image/') ? 'public, max-age=86400' : 'no-store';
+  res.writeHead(status, { 'Content-Type': type, 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 

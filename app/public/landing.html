@@ -82,13 +82,14 @@
 
   .case { position: relative; aspect-ratio: 1; display: grid; place-items: center; }
   .case::before { content: ''; position: absolute; inset: 12%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 70%, transparent), transparent); filter: blur(6px); }
-  .case svg { position: relative; width: 100%; height: auto; overflow: visible; filter: drop-shadow(0 10px 12px #000a); }
-  .case .beam { opacity: 0; transition: opacity .5s .1s; }
+  /* chest pictures: the closed one is shown, the open one is stacked under it and swapped in on opening */
+  .case img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 12px 14px #000a); }
+  .case .c-open { opacity: 0; scale: .9; transition: opacity .35s, scale .5s cubic-bezier(.3, 1.6, .5, 1); }
+  .case .c-closed { transition: opacity .25s; }
+  .case svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
   .case .spark path { transform-box: fill-box; transform-origin: center; animation: twinkle 2.4s ease-in-out infinite; }
   .case .spark path:nth-child(2) { animation-delay: -.6s; } .case .spark path:nth-child(3) { animation-delay: -1.2s; } .case .spark path:nth-child(4) { animation-delay: -1.8s; }
   @keyframes twinkle { 0%, 100% { scale: .2; opacity: 0; } 50% { scale: 1; opacity: 1; } }
-  .stage.opened .beam { opacity: 1; }
-  .case .lid { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .6s cubic-bezier(.3, 1.4, .5, 1), opacity .6s; }
 
   .sheet .terms { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
   .sheet .terms h3 { margin: 0 0 6px; font-size: 13px; font-weight: 800; color: var(--fg); }
@@ -108,9 +109,10 @@
   .stage .flash { position: fixed; inset: 0; background: radial-gradient(circle at 50% 40%, #fff, transparent 60%); opacity: 0; pointer-events: none; }
   .stage .status { font-weight: 800; letter-spacing: .14em; text-transform: uppercase; font-size: 13px; color: var(--muted); min-height: 1.4em; transition: opacity .3s; }
   .stage .case { width: min(44vw, 170px); transition: opacity .4s, scale .4s; }
-  .stage.shaking .case svg { animation: shake .7s ease-in; }
+  .stage.shaking .case .c-closed { animation: shake .7s ease-in; }
   @keyframes shake { 0%, 100% { rotate: 0deg; } 15% { rotate: -4deg; } 30% { rotate: 5deg; } 45% { rotate: -6deg; translate: 0 -2px; } 60% { rotate: 7deg; } 75% { rotate: -6deg; translate: 0 -3px; } 90% { rotate: 3deg; } }
-  .stage.opened .lid { transform: translateY(-120%) rotate(-14deg); opacity: 0; }
+  .stage.opened .c-closed { opacity: 0; }
+  .stage.opened .c-open { opacity: 1; scale: 1; }
   .stage.opened .flash { animation: flashit .6s ease-out; }
   @keyframes flashit { 20% { opacity: .8; } }
 
