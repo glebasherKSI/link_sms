@@ -266,10 +266,10 @@ async function refreshMailings() {
 }
 
 // Visit counts for the campaign list. Shlink takes seconds to count, so the list is served with the last
-// known counts and a refresh runs in the background (older than 30 s); only the very first load waits.
+// known counts and a refresh runs in the background (older than 30 s); right after a restart the list comes without counts.
 let countsCache = { at: 0, counts: new Map() };
 let countsRefresh = null;
-async function visitCounts() {
+function visitCounts() {
   if (!shlink) return new Map();
   if (Date.now() - countsCache.at > 30_000 && !countsRefresh) {
     countsRefresh = allVisitCounts(shlink)
@@ -277,7 +277,6 @@ async function visitCounts() {
       .catch((e) => console.error('Shlink visits:', e.message))
       .finally(() => { countsRefresh = null; });
   }
-  if (!countsCache.at && countsRefresh) await countsRefresh;
   return countsCache.counts;
 }
 
@@ -698,7 +697,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/campaigns')) {
       if (!authed(req)) return unauthorized(res);
       if (pathname === '/api/campaigns' && req.method === 'GET') {
-        const counts = await visitCounts();
+        const counts = visitCounts();
         return send(res, 200, Object.values(campaigns).map((c) => withStats(c, counts)));
       }
       const tr = pathname.match(/^\/api\/campaigns\/([^/]+)\/translations$/);
