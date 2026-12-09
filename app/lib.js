@@ -48,7 +48,17 @@ function validateProject(input, id) {
   const template = typeof o.template === 'string' ? o.template.trim() : '';
   if (!template.includes('{code}')) errors.push('Шаблон ссылки должен содержать {code} на месте промокода');
   else if (!buildUrl(template, 'TEST', {})) errors.push('Шаблон ссылки должен начинаться с http:// или https://');
-  return { project: { id, name, template }, errors };
+  // optional landing theme of the project; empty = the standard theme
+  const color = (field, label) => {
+    const v = typeof o[field] === 'string' ? o[field].trim() : '';
+    if (v && !COLOR.test(v)) errors.push(`${label}: цвет в формате #rrggbb`);
+    return v;
+  };
+  const accent = color('accent', 'Акцентный цвет');
+  const bg = color('bg', 'Цвет фона');
+  const logo = typeof o.logo === 'string' ? o.logo : '';
+  if (logo && !(logo.length <= MAX_IMG && IMG_DATA.test(logo)) && !(!logo.startsWith('data:') && httpUrl(logo))) errors.push('Логотип: png/jpg/webp/gif до ~1 МБ или http(s)-ссылка');
+  return { project: { id, name, template, accent, bg, logo }, errors };
 }
 
 function validateCampaign(input, slug, projects = {}) {
@@ -477,6 +487,14 @@ function languageCopy(source, lang) {
   };
 }
 
+// Landing look: the campaign's own colours and logo win; standard colours left as they are mean
+// "no own choice", so the project's theme shows; with neither, the standard theme.
+const THEME_DEFAULTS = { accent: '#8b5cf6', bg: '#0d0b1a' };
+function themeOf(c, project = {}) {
+  const pick = (f) => (c[f] && c[f].toLowerCase() !== THEME_DEFAULTS[f] ? c[f] : project[f] || THEME_DEFAULTS[f]);
+  return { accent: pick('accent'), bg: pick('bg'), logo: c.logo || project.logo || '' };
+}
+
 // The language version a visitor sees: an explicit ?lang= first, then the browser languages in their
 // Accept-Language order, then Russian, then English, then the version the link points to.
 function pickVersion(linked, versions, acceptLanguage = '', forced = '') {
@@ -585,4 +603,4 @@ async function visitCount(cfg, slug) {
   }
 }
 
-module.exports = { COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

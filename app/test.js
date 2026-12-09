@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const {
   validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
   phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
-  encodeDataset, describeColumns, matchRows, cell, projectCountryPairs, pickVersion, validateTemplate,
+  encodeDataset, describeColumns, matchRows, cell, projectCountryPairs, pickVersion, validateTemplate, themeOf,
 } = require('./lib');
 
 test('templates: text and bonus templates validated, unknown fields dropped', () => {
@@ -22,6 +22,17 @@ test('templates: text and bonus templates validated, unknown fields dropped', ()
   assert.strictEqual(b.template.weight, 3);
   const bad = validateTemplate({ kind: 'bonus', name: '', code: 'bad code', label: '', weight: 0, color: 'red', image: 'javascript:x' }, '../x');
   assert.strictEqual(bad.errors.length, 7);
+});
+
+test('theme: own campaign colours win, standard ones give way to the project, else standard', () => {
+  const p = { accent: '#ff0000', bg: '#001100', logo: 'https://x/logo.png' };
+  assert.deepStrictEqual(themeOf({ accent: '#8b5cf6', bg: '#0d0b1a', logo: '' }, p), { accent: '#ff0000', bg: '#001100', logo: 'https://x/logo.png' });
+  assert.deepStrictEqual(themeOf({ accent: '#123456', bg: '#0d0b1a', logo: 'own' }, p), { accent: '#123456', bg: '#001100', logo: 'own' });
+  assert.deepStrictEqual(themeOf({ accent: '#8b5cf6', bg: '#0d0b1a' }, undefined), { accent: '#8b5cf6', bg: '#0d0b1a', logo: '' });
+  assert.deepStrictEqual(themeOf({}, { accent: '', bg: '', logo: '' }), { accent: '#8b5cf6', bg: '#0d0b1a', logo: '' });
+  const bad = validateProject({ name: 'X', template: 'https://x/?c={code}', accent: 'red', logo: 'javascript:x' }, 'x');
+  assert.strictEqual(bad.errors.length, 2);
+  assert.deepStrictEqual(validateProject({ name: 'X', template: 'https://x/?c={code}' }, 'x').project, { id: 'x', name: 'X', template: 'https://x/?c={code}', accent: '', bg: '', logo: '' });
 });
 
 test('draws: SQLite store imports the old draws.json once, keeps prizes across reopen', () => {

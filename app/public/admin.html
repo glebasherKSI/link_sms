@@ -183,6 +183,11 @@
   table.projects td:nth-child(4) { width: 80px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
   table.projects td:nth-child(5) { width: 1%; white-space: nowrap; }
   table.projects input { font-size: 13px; }
+  table.projects tr.theme-row td { width: auto; background: color-mix(in srgb, var(--line) 35%, transparent); }
+  .theme-box { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; }
+  .theme-box .field { flex: 1 1 360px; }
+  .theme-box label.theme-colour { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 13px; }
+  .theme-colour input[type=color] { width: 44px; height: 32px; padding: 2px; }
   table.projects td:nth-child(3) input { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
   #projectStatus { white-space: pre-line; margin-top: 12px; font-weight: 600; }
 
@@ -577,6 +582,7 @@
 
           <section class="card">
             <h2>Оформление</h2>
+            <p class="hint">Оставьте стандартные цвета и пустой логотип — лендинг возьмёт тему проекта (Проекты → Тема), а если её нет — стандартную.</p>
             <div class="grid">
               <label>Акцентный цвет<input type="color" name="accent" value="#8b5cf6"></label>
               <label>Цвет фона<input type="color" name="bg" value="#0d0b1a"></label>

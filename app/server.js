@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {
   COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
-  LANG_DEFAULTS, languageCopy, pickVersion, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
+  LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 const { openDraws } = require('./draws');
 
@@ -377,11 +377,12 @@ async function createForProjects(body) {
 async function saveProject(id, body) {
   const { project, errors } = validateProject(body, id);
   if (errors.length) return [422, { errors }];
+  const sameLinks = projects[id]?.template === project.template; // a theme change needs no Shlink resync
   projects[id] = project;
   persist('projects.json', projects);
   const resynced = [];
   const failed = [];
-  for (const c of Object.values(campaigns).filter((x) => x.project === id)) {
+  for (const c of sameLinks ? [] : Object.values(campaigns).filter((x) => x.project === id)) {
     const [status, out] = await saveCampaign(c.slug, c);
     (status === 200 ? resynced : failed).push(status === 200 ? c.slug : `${c.slug}: ${out.errors.join('; ')}`);
   }
@@ -418,6 +419,7 @@ const server = http.createServer(async (req, res) => {
       const live = new Set(versionsOf(linked).filter((v) => v.active).map((v) => v.lang || 'ru'));
       return send(res, 200, {
         ...rest,
+        ...themeOf(c, projects[project]),
         langs: Object.keys(LANG_DEFAULTS).filter((l) => live.has(l)), // for the language switch on the page
         // the bonus click goes through Shlink so it is counted; direct URL only when Shlink is off
         bonuses: c.bonuses.map(({ url: u, target: t, shortUrl: s, ...b }) => ({ ...b, go: s || t || u })),

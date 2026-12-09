@@ -751,10 +751,26 @@ function projectRow(p = {}) {
   const template = el('input', { value: p.template || '', placeholder: 'https://…/promo?promo_code={code}', ariaLabel: 'Шаблон ссылки' });
   const save = el('button', { type: 'button', className: 'btn sm', textContent: 'Сохранить' });
   const del = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Удалить', hidden: !p.id });
+  // landing theme of the project: a colour is used only when its box is ticked, otherwise the standard one
+  const colour = (field, label, def) => {
+    const on = el('input', { type: 'checkbox', checked: !!p[field] });
+    const pick = el('input', { type: 'color', value: p[field] || def, ariaLabel: label });
+    pick.addEventListener('input', () => { on.checked = true; });
+    return { get: () => (on.checked ? pick.value : ''), node: el('label', { className: 'theme-colour' }, on, label, pick) };
+  };
+  const accent = colour('accent', 'Акцент', '#8b5cf6');
+  const bg = colour('bg', 'Фон', '#0d0b1a');
+  const themeBox = el('div', { className: 'theme-box' }, accent.node, bg.node);
+  imageField(themeBox, 'logo', 'Логотип', p.logo || '');
+  const themeRow = el('tr', { className: 'theme-row', hidden: true }, el('td', { colSpan: 5 }, themeBox,
+    el('p', { className: 'hint', textContent: 'Лендинги кампаний проекта возьмут эти цвета и логотип, если в кампании оставлены стандартные цвета и нет своего логотипа. Ничего не задано — стандартная тема.' })));
+  const themeBtn = el('button', { type: 'button', className: 'btn ghost sm', textContent: p.accent || p.bg || p.logo ? 'Тема ●' : 'Тема' });
+  themeBtn.addEventListener('click', () => { themeRow.hidden = !themeRow.hidden; });
   save.addEventListener('click', async () => {
     const pid = id.value.trim();
     const r = await fetch(`/api/projects/${encodeURIComponent(pid)}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.value, template: template.value }),
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name.value, template: template.value, accent: accent.get(), bg: bg.get(), logo: imageValue(themeBox, 'logo') }),
     });
     const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
     if (!r.ok && r.status !== 207) return projectStatus((body.errors || [`Ошибка ${r.status}`]).join('\n'), true);
@@ -773,11 +789,11 @@ function projectRow(p = {}) {
     projectStatus(`Проект «${p.name}» удалён.`);
   });
   const td = (...k) => el('td', {}, ...k);
-  return el('tr', {}, td(id), td(name), td(template), td(p.id ? String(p.campaigns ?? 0) : ''), td(save, ' ', del));
+  return [el('tr', {}, td(id), td(name), td(template), td(p.id ? String(p.campaigns ?? 0) : ''), td(themeBtn, ' ', save, ' ', del)), themeRow];
 }
 
 function renderProjects() {
-  $('#projectRows').replaceChildren(...projects.map((p) => projectRow(p)));
+  $('#projectRows').replaceChildren(...projects.flatMap((p) => projectRow(p)));
 }
 
 function projectStatus(text, isError = false) {
@@ -1265,9 +1281,9 @@ $('#stopSave').addEventListener('click', async () => {
   if (r.ok) $('#stopText').value = '';
 });
 $('#addProject').addEventListener('click', () => {
-  const row = projectRow();
-  $('#projectRows').prepend(row);
-  $('input', row).focus();
+  const rows = projectRow();
+  $('#projectRows').prepend(...rows);
+  $('input', rows[0]).focus();
 });
 
 load();
