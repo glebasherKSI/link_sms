@@ -40,8 +40,6 @@ const I18N = {
 };
 // before the campaign is loaded (e.g. "not available") the phone language is the best guess
 let t = I18N[(navigator.language || '').slice(0, 2)] || I18N.ru;
-// button texts saved before the single chest: they say just "Open", the chest wording replaces them
-const OLD_OPEN = ['Открыть', 'Open', 'Abrir', 'Öffnen'];
 
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
@@ -150,7 +148,7 @@ function render(c) {
   const total = c.bonuses.reduce((s, b) => s + b.weight, 0);
   const chance = (b) => `${Math.round((b.weight / total) * 100)}%`;
 
-  const open = el('button', { className: 'open', type: 'button', textContent: !c.openText || OLD_OPEN.includes(c.openText) ? t.openChest : c.openText });
+  const open = el('button', { className: 'open', type: 'button', textContent: c.openText || t.openChest });
   const error = el('p', { className: 'error', hidden: true, textContent: t.error });
   open.addEventListener('click', async () => {
     open.disabled = true;
