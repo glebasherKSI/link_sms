@@ -388,8 +388,10 @@ const server = http.createServer(async (req, res) => {
       if (!linked || !linked.active) return send(res, 404, { error: 'not found' });
       const c = pickVersion(linked, versionsOf(linked), req.headers['accept-language'], new URL(req.url, 'http://x').searchParams.get('lang'));
       const { shortUrl, project, utmSource, utmMedium, utmCampaign, ...rest } = c;
+      const live = new Set(versionsOf(linked).filter((v) => v.active).map((v) => v.lang || 'ru'));
       return send(res, 200, {
         ...rest,
+        langs: Object.keys(LANG_DEFAULTS).filter((l) => live.has(l)), // for the language switch on the page
         // the bonus click goes through Shlink so it is counted; direct URL only when Shlink is off
         bonuses: c.bonuses.map(({ url: u, target: t, shortUrl: s, ...b }) => ({ ...b, go: s || t || u })),
       });
@@ -412,7 +414,8 @@ const server = http.createServer(async (req, res) => {
         }
         who = `c:${id}`;
       }
-      const key = `${c.slug}:${who}`;
+      // keyed by the campaign, not its language version: switching the language must not re-roll the prize
+      const key = `${groupOf(c)}:${who}`;
       let index = c.bonuses.findIndex((b) => b.code === draws.get(key));
       if (index < 0) { // first open, or the prize was removed from the campaign since
         index = drawPrize(c.bonuses);

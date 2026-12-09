@@ -42,18 +42,20 @@ test('draws: SQLite store imports the old draws.json once, keeps prizes across r
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('landing: version by browser language, ?lang= first, then EN, then the linked one', () => {
+test('landing: version by browser language, ?lang= first, then RU, then EN, then the linked one', () => {
   const v = (lang, active = true) => ({ slug: `x-${lang}`, lang, active });
   const all = [v('ru'), v('en'), v('de'), v('pt', false)];
   const pick = (al, forced) => pickVersion(all[0], all, al, forced).slug;
   assert.strictEqual(pick('de-AT,de;q=0.9,en;q=0.8'), 'x-de');
   assert.strictEqual(pick('pl-PL,pl;q=0.9,ru;q=0.8'), 'x-ru');
+  assert.strictEqual(pick('pl-PL,pl;q=0.9,en;q=0.8'), 'x-en');
   assert.strictEqual(pick('en;q=0.3, de;q=0.7'), 'x-de');
-  assert.strictEqual(pick('lv,lt'), 'x-en');
-  assert.strictEqual(pick('pt-BR'), 'x-en'); // pt version is off
+  assert.strictEqual(pick('lv,lt'), 'x-ru'); // no version for the browser: Russian
+  assert.strictEqual(pick('pt-BR'), 'x-ru'); // pt version is off
   assert.strictEqual(pick('de', 'ru'), 'x-ru');
-  assert.strictEqual(pick(''), 'x-en');
-  assert.strictEqual(pickVersion(all[0], [all[0]], 'fr').slug, 'x-ru');
+  assert.strictEqual(pick(''), 'x-ru');
+  assert.strictEqual(pickVersion(all[1], [all[1], all[2]], 'fr').slug, 'x-en'); // no RU version: EN
+  assert.strictEqual(pickVersion(all[2], [all[2]], 'fr').slug, 'x-de');
 });
 
 const SAMPLE = '﻿"Проект";"E-mail";"Телефон";"Имя";"Сумма депозитов";"Регистрация";"Сегмент";"Отключен"\n'

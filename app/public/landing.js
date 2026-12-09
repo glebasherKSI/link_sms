@@ -39,7 +39,7 @@ const I18N = {
   },
 };
 // before the campaign is loaded (e.g. "not available") the phone language is the best guess
-let t = I18N[(navigator.language || '').slice(0, 2)] || I18N.en;
+let t = I18N[(navigator.language || '').slice(0, 2)] || I18N.ru;
 // button texts saved before the single chest: they say just "Open", the chest wording replaces them
 const OLD_OPEN = ['Открыть', 'Open', 'Abrir', 'Öffnen'];
 
@@ -53,7 +53,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // Pass mailing params (recipient, campaign) on, without overriding ones the link already has, e.g. the bonus code.
 function goUrl(b) {
   const u = new URL(b.go);
-  new URLSearchParams(location.search).forEach((v, k) => { if (!u.searchParams.has(k)) u.searchParams.set(k, v); });
+  new URLSearchParams(location.search).forEach((v, k) => { if (k !== 'lang' && !u.searchParams.has(k)) u.searchParams.set(k, v); });
   return u.href;
 }
 
@@ -184,8 +184,17 @@ function render(c) {
     chestArt('main'),
     open, error);
 
+  // language switch: a link per language version, other params (r, utm) kept; the prize stays the same
+  const langs = (c.langs || []).length > 1 ? el('nav', { className: 'langs', ariaLabel: 'Language' }, ...c.langs.map((l) => {
+    const u = new URL(location.href);
+    u.searchParams.set('lang', l);
+    const a = el('a', { href: u.pathname + u.search, textContent: l.toUpperCase(), lang: l });
+    if (l === c.lang) a.setAttribute('aria-current', 'true');
+    return a;
+  })) : null;
+
   app.replaceChildren(...[
-    c.logo ? el('div', { className: 'top' }, el('img', { className: 'logo', src: c.logo, alt: '' })) : null,
+    c.logo || langs ? el('div', { className: 'top' }, el('span'), c.logo ? el('img', { className: 'logo', src: c.logo, alt: '' }) : el('span'), langs || el('span')) : null,
     el('header', { className: 'hero' },
       el('h1', { textContent: c.title }),
       c.subtitle ? el('p', { className: 'sub', textContent: c.subtitle }) : null),
