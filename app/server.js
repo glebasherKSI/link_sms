@@ -316,7 +316,7 @@ async function createLanguageCopies(slug, langs) {
 
 // A text template into every language version of the campaign: missing versions it has texts for are
 // created first, then each version gets the texts of its language.
-async function applyTextTemplate(slug, id) {
+async function applyTextTemplate(slug, id, keepOwn = false) {
   const t = templates[id];
   if (!campaigns[slug]) return [404, { errors: ['Кампания не найдена'] }];
   if (!t || t.kind !== 'text') return [404, { errors: ['Шаблон текста не найден'] }];
@@ -325,7 +325,7 @@ async function applyTextTemplate(slug, id) {
   const failed = [...made.failed];
   for (const v of versionsOf(campaigns[slug])) {
     const texts = t.langs[v.lang || 'ru'];
-    if (!texts) continue;
+    if (!texts || (keepOwn && v.slug === slug)) continue; // keepOwn: the form already saved its own texts
     const filled = Object.fromEntries(Object.entries(texts).filter(([, s]) => s)); // empty fields keep the campaign's own
     const [status, out] = await saveCampaign(v.slug, { ...v, ...filled });
     if (status === 200) updated.push(v.lang || 'ru');
@@ -689,7 +689,8 @@ const server = http.createServer(async (req, res) => {
       }
       const at = pathname.match(/^\/api\/campaigns\/([^/]+)\/text-template$/);
       if (at && req.method === 'POST') {
-        const [status, body] = await applyTextTemplate(decodeURIComponent(at[1]), (await readJson(req, 10_000)).id);
+        const { id, keepOwn } = await readJson(req, 10_000);
+        const [status, body] = await applyTextTemplate(decodeURIComponent(at[1]), id, !!keepOwn);
         return send(res, status, body);
       }
       if (pathname === '/api/campaigns/for-projects' && req.method === 'POST') {

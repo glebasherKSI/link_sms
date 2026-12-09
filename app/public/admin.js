@@ -33,6 +33,7 @@ let campaigns = [];
 let projects = [];
 let templates = []; // reusable texts (kind text) and prizes (kind bonus)
 let current = null; // slug being edited; null = new campaign
+let pendingTextTpl = null; // text template picked in a new campaign: goes to all languages on its first save
 let statsDays = 30;
 
 // ---------- shared bits ----------
@@ -154,6 +155,7 @@ function fillProjectSelect() {
 
 function edit(c) {
   current = c ? c.slug : null;
+  pendingTextTpl = null;
   form.reset();
   form.hidden = false;
   form.dataset.open = '1';
@@ -340,9 +342,19 @@ form.addEventListener('submit', async (ev) => {
     return;
   }
   listPage = 0; // the saved campaign moves to the top of the list
+  const tpl = pendingTextTpl;
+  let made = '';
+  if (tpl) {
+    const rt = await fetch(`/api/campaigns/${encodeURIComponent(slug)}/text-template`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: tpl, keepOwn: true }),
+    });
+    const tb = await rt.json().catch(() => ({}));
+    made = tb.created?.length ? ` Созданы версии: ${tb.created.join(', ')}.` : '';
+    if (tb.failed?.length || tb.errors?.length) made += ` Не удалось: ${[...(tb.failed || []), ...(tb.errors || [])].join('; ')}`;
+  }
   await load();
   edit(campaigns.find((c) => c.slug === slug));
-  $('#status').textContent = 'Сохранено ✓';
+  $('#status').textContent = `Сохранено ✓${made}`;
 });
 
 $('#new').addEventListener('click', () => edit(null));
@@ -423,7 +435,9 @@ $('#textTplPick').addEventListener('change', async (ev) => {
     const texts = t.langs[lang];
     if (!texts) { $('#status').textContent = `В шаблоне нет текстов на ${lang.toUpperCase()}`; return; }
     for (const [f] of TEXT_FIELDS) if (texts[f]) form.elements[f].value = texts[f];
+    pendingTextTpl = t.id;
     updatePreview();
+    $('#status').textContent = `После сохранения создадутся версии на языках шаблона: ${tplLangs(t)}`;
     return;
   }
   if (!confirm(`Заполнить тексты из шаблона «${t.name}» на языках ${tplLangs(t)}?\n\nНедостающие языковые версии будут созданы, все версии сохранятся сразу. Несохранённые правки в форме пропадут.`)) return;
