@@ -365,10 +365,6 @@ function openBulk() {
   const was = $('#bulkFrom').value;
   $('#bulkFrom').replaceChildren(...leads.map((c) => el('option', { value: c.slug, textContent: `${c.title} (${c.slug})` })));
   if (leads.some((c) => c.slug === was)) $('#bulkFrom').value = was;
-  if (!$('#bulkLangs').children.length) {
-    $('#bulkLangs').replaceChildren(...Object.entries(LANGS).map(([lang, l]) => el('label', { className: 'ver missing' },
-      el('input', { type: 'checkbox', value: lang, checked: true }), el('span', { className: 'lang', textContent: lang.toUpperCase() }), l.name)));
-  }
   renderList();
   renderBulk();
 }
@@ -376,10 +372,8 @@ function openBulk() {
 function renderBulk() {
   const from = campaigns.find((c) => c.slug === $('#bulkFrom').value);
   const have = from ? campaigns.filter((x) => groupOf(x) === from.slug).map((x) => (x.lang || 'ru').toUpperCase()) : [];
-  const langs = $$('#bulkLangs input:checked').map((x) => x.value);
-  const untranslated = langs.filter((l) => !have.includes(l.toUpperCase())).map((l) => l.toUpperCase());
   $('#bulkFromHint').textContent = !from ? 'Сначала создайте и настройте одну кампанию: она станет образцом.'
-    : `Тексты берутся из версий образца: ${have.join(', ')}.${untranslated.length ? ` Для ${untranslated.join(', ')} у образца версии нет — туда попадут тексты основной версии, их нужно будет перевести (или сначала добавьте образцу эти языки).` : ''}`;
+    : `У каждого проекта будет одна ссылка на все языки образца: ${have.join(', ')}. Лендинг покажет язык браузера (если его нет — RU), посетитель может переключить язык. Нужен ещё язык — сначала добавьте его образцу в «Языковых версиях».`;
   const q = $('#bulkSearch').value.trim().toLowerCase();
   const existing = (pid) => campaigns.filter((c) => c.project === pid && groupOf(c) === c.slug).map((c) => c.slug);
   $('#bulkProjects').replaceChildren(...projects.filter((p) => !q || `${p.name} ${p.id}`.toLowerCase().includes(q)).map((p) => {
@@ -390,8 +384,8 @@ function renderBulk() {
       el('span', { className: 'n', textContent: [has.length ? `есть: ${has.join(', ')}` : '', `→ ${bulkBase(p.id)}`].filter(Boolean).join(' · ') }));
   }));
   const n = bulkPicked.size;
-  $('#bulkCount').textContent = `отмечено ${n}; будет создано ${n * langs.length} версий`;
-  $('#bulkCreate').disabled = !from || !n || !langs.length;
+  $('#bulkCount').textContent = `отмечено ${n}; будет создано ссылок: ${n}`;
+  $('#bulkCreate').disabled = !from || !n;
 }
 
 $('#bulkOpen').addEventListener('click', openBulk);
@@ -514,7 +508,7 @@ $('#tplSave').addEventListener('click', async () => {
 });
 $('#tplCancel').addEventListener('click', () => { $('#tplEditor').hidden = true; });
 $('#tplNew').addEventListener('click', () => editTemplate({ kind: tplKind, lang: 'ru' }));
-for (const id of ['#bulkFrom', '#bulkLangs']) $(id).addEventListener('change', renderBulk);
+$('#bulkFrom').addEventListener('change', renderBulk);
 for (const id of ['#bulkSuffix', '#bulkSearch']) $(id).addEventListener('input', renderBulk);
 $('#bulkFree').addEventListener('click', () => {
   for (const p of projects) if (!campaigns.some((c) => c.project === p.id)) bulkPicked.add(p.id);
@@ -527,7 +521,7 @@ $('#bulkCreate').addEventListener('click', async () => {
   btn.textContent = 'Создаю…';
   const r = await fetch('/api/campaigns/for-projects', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: $('#bulkFrom').value, suffix: $('#bulkSuffix').value, projects: [...bulkPicked], langs: $$('#bulkLangs input:checked').map((x) => x.value) }),
+    body: JSON.stringify({ from: $('#bulkFrom').value, suffix: $('#bulkSuffix').value, projects: [...bulkPicked] }),
   });
   const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
   btn.textContent = 'Создать';
@@ -538,7 +532,7 @@ $('#bulkCreate').addEventListener('click', async () => {
     await load();
     openBulk();
     $('#bulkResult').replaceChildren(...[
-      body.created.length && el('p', { className: 'ok-box', textContent: `Создано ${body.created.length}: ${body.created.join(', ')}` }),
+      body.links.length && el('p', { className: 'ok-box', style: 'white-space:pre-line', textContent: `Создано кампаний: ${body.links.length}. Ссылки для рассылки (одна на все языки):\n${body.links.join('\n')}` }),
       body.failed.length && el('div', { className: 'errors-box', style: 'margin-top:10px', textContent: `Не создано:\n${body.failed.join('\n')}` }),
     ].filter(Boolean));
   } else renderBulk();

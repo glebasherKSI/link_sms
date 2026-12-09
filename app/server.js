@@ -309,21 +309,22 @@ async function createLanguageCopies(slug, langs) {
   return [200, { created, failed }];
 }
 
-// One campaign per project, in every chosen language, from a template campaign: a language the template
-// already has is copied with its translated texts, the others get the lead's texts with that language's buttons.
+// One campaign per project from a template campaign, with the same language versions as the template:
+// one link per project, the landing picks the language. The lead (first) version gets the base address.
 async function createForProjects(body) {
   const src = campaigns[body.from];
   if (!src) return [404, { errors: ['Кампания-образец не найдена'] }];
   const ids = [...new Set(Array.isArray(body.projects) ? body.projects : [])].filter((id) => projects[id]);
-  const langs = Object.keys(LANG_DEFAULTS).filter((l) => (body.langs || []).includes(l));
   const suffix = String(body.suffix || '').trim().toLowerCase();
   if (!ids.length) return [422, { errors: ['Выберите хотя бы один проект'] }];
-  if (!langs.length) return [422, { errors: ['Выберите хотя бы один язык'] }];
   if (!/^[a-z0-9-]{0,20}$/.test(suffix)) return [422, { errors: ['Окончание адреса: латиница, цифры, дефис (до 20)'] }];
   const lead = versionsOf(src).find((v) => v.slug === groupOf(src)) || src;
   const template = Object.fromEntries(versionsOf(src).map((v) => [v.lang || 'ru', v]));
+  const leadLang = lead.lang || 'ru';
+  const langs = [leadLang, ...Object.keys(LANG_DEFAULTS).filter((l) => l !== leadLang && template[l])];
   const created = [];
   const failed = [];
+  const links = [];
   for (const pid of ids) {
     const base = suffix ? `${pid}-${suffix}` : pid;
     if (Object.values(campaigns).some((c) => groupOf(c) === base)) { failed.push(`${base}: такая кампания уже есть`); continue; }
@@ -341,9 +342,10 @@ async function createForProjects(body) {
       });
       if (status === 200) created.push(slug);
       else failed.push(`${slug}: ${out.errors.join('; ')}`);
+      if (status === 200 && !i) links.push(linkOf(out)); // the one link of the project, for all its languages
     }
   }
-  return [200, { created, failed }];
+  return [200, { created, failed, links }];
 }
 
 // A changed template must reach Shlink, so links already sent in SMS lead to the new address.
