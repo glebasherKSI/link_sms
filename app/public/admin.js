@@ -432,20 +432,26 @@ $('#bonusTplPick').addEventListener('change', (ev) => {
 });
 $('#textTplSave').addEventListener('click', () => {
   const e = form.elements;
-  openTemplates();
+  openTemplates('text');
   editTemplate({ kind: 'text', lang: e.lang.value, name: e.title.value.slice(0, 60),
     ...Object.fromEntries(TEXT_FIELDS.map(([f]) => [f, e[f].value])) });
 });
 
-function openTemplates() {
-  current = null;
-  delete form.dataset.open;
-  form.hidden = true;
-  $('#empty').hidden = true;
-  $('#bulk').hidden = true;
-  $('#tplView').hidden = false;
+let tplKind = 'text'; // which template page is open
+const TPL_PAGES = {
+  text: ['Шаблоны текста', 'Заголовок, подзаголовок, кнопки и условия лендинга. В кампании: блок «Тексты» → «Заполнить тексты из шаблона…»', '+ Шаблон текста'],
+  bonus: ['Шаблоны бонусов', 'Приз сундука: промокод, название, описание, вес, цвет и иконка; ссылка строится из проекта кампании. В кампании: «+ Приз из шаблона…»', '+ Бонус'],
+};
+function openTemplates(kind) {
+  tplKind = kind;
+  showTab(`tpl-${kind}`);
+  const [title, sub, add] = TPL_PAGES[kind];
+  $('#tplTitle').textContent = title;
+  $('#tplSub').textContent = sub;
+  $('#tplNew').textContent = add;
+  $('#tplTextCard').hidden = kind !== 'text';
+  $('#tplBonusCard').hidden = kind !== 'bonus';
   $('#tplEditor').hidden = true;
-  renderList();
   renderTemplates();
 }
 
@@ -507,9 +513,7 @@ $('#tplSave').addEventListener('click', async () => {
   renderTemplates();
 });
 $('#tplCancel').addEventListener('click', () => { $('#tplEditor').hidden = true; });
-$('#tplOpen').addEventListener('click', openTemplates);
-$('#tplNewText').addEventListener('click', () => editTemplate({ kind: 'text', lang: 'ru' }));
-$('#tplNewBonus').addEventListener('click', () => editTemplate({ kind: 'bonus', lang: 'ru' }));
+$('#tplNew').addEventListener('click', () => editTemplate({ kind: tplKind, lang: 'ru' }));
 for (const id of ['#bulkFrom', '#bulkLangs']) $(id).addEventListener('change', renderBulk);
 for (const id of ['#bulkSuffix', '#bulkSearch']) $(id).addEventListener('input', renderBulk);
 $('#bulkFree').addEventListener('click', () => {
@@ -732,8 +736,12 @@ function projectStatus(text, isError = false) {
 
 function showTab(name) {
   const full = name !== 'campaigns';
-  for (const t of ['Projects', 'Campaigns', 'Mailings', 'Segments']) $(`#tab${t}`).setAttribute('aria-current', String(name === t.toLowerCase()));
+  // template pages live under the Campaigns tab (its hover menu)
+  const tab = name.startsWith('tpl-') ? 'campaigns' : name;
+  for (const t of ['Projects', 'Campaigns', 'Mailings', 'Segments']) $(`#tab${t}`).setAttribute('aria-current', String(tab === t.toLowerCase()));
   $('#shell').classList.toggle('full', full);
+  $('#tplView').hidden = !name.startsWith('tpl-');
+  $('#bulk').hidden ||= full;
   $('#projectsView').hidden = name !== 'projects';
   $('#mailingsView').hidden = name !== 'mailings';
   $('#segmentsView').hidden = name !== 'segments';
@@ -744,6 +752,11 @@ function showTab(name) {
 
 $('#tabProjects').addEventListener('click', () => showTab('projects'));
 $('#tabCampaigns').addEventListener('click', () => showTab('campaigns'));
+// a click closes the hover menu: it stays open while focus is inside it
+const fromMenu = (fn) => () => { document.activeElement.blur(); fn(); };
+$('#menuCampaigns').addEventListener('click', fromMenu(() => showTab('campaigns')));
+$('#menuTplText').addEventListener('click', fromMenu(() => openTemplates('text')));
+$('#menuTplBonus').addEventListener('click', fromMenu(() => openTemplates('bonus')));
 $('#tabMailings').addEventListener('click', () => { showTab('mailings'); loadMailings(); loadSegments(); });
 $('#tabSegments').addEventListener('click', () => { showTab('segments'); loadSegments(); });
 

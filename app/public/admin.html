@@ -29,6 +29,13 @@
   .tabs button { background: none; border: 0; color: #b8c0d4; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; }
   .tabs button:hover { color: #fff; background: #ffffff12; }
   .tabs button[aria-current="true"] { color: #fff; background: #ffffff1f; }
+  .tab-menu { position: relative; }
+  .tab-menu > button span { font-size: 10px; opacity: .7; margin-left: 2px; }
+  /* padding-top bridges the gap, so the menu stays open while the pointer moves down to it */
+  .tab-drop { display: none; position: absolute; top: 100%; left: 0; padding-top: 6px; z-index: 20; }
+  .tab-menu:hover .tab-drop, .tab-menu:focus-within .tab-drop { display: block; }
+  .tab-drop > div { background: #111522; border: 1px solid #ffffff1f; border-radius: 10px; box-shadow: 0 8px 24px #0006; padding: 6px; display: grid; gap: 2px; min-width: 200px; }
+  .tab-drop button { text-align: left; }
 
   .shell { flex: 1; display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
   .shell.full { grid-template-columns: 1fr; }
@@ -245,7 +252,14 @@
 <header class="topbar">
   <div class="brand"><span class="logo" aria-hidden="true">g</span>gotzy.link <small>админка</small></div>
   <nav class="tabs" aria-label="Разделы">
-    <button type="button" id="tabCampaigns" aria-current="true">Кампании</button>
+    <div class="tab-menu">
+      <button type="button" id="tabCampaigns" aria-current="true" aria-haspopup="true">Кампании <span aria-hidden="true">▾</span></button>
+      <div class="tab-drop"><div role="menu">
+        <button type="button" role="menuitem" id="menuCampaigns">Кампании</button>
+        <button type="button" role="menuitem" id="menuTplText">Шаблоны текста</button>
+        <button type="button" role="menuitem" id="menuTplBonus">Шаблоны бонусов</button>
+      </div></div>
+    </div>
     <button type="button" id="tabProjects">Проекты</button>
     <button type="button" id="tabSegments">Сегменты</button>
     <button type="button" id="tabMailings">Рассылки</button>
@@ -257,7 +271,6 @@
     <div class="side-head">
       <button class="btn primary" id="new" type="button">+ Новая кампания</button>
       <button class="btn" id="bulkOpen" type="button">+ Кампании для проектов</button>
-      <button class="btn" id="tplOpen" type="button">Шаблоны текстов и бонусов</button>
       <input id="search" type="search" placeholder="Поиск по названию, slug, проекту" aria-label="Поиск кампании">
     </div>
     <ul id="list"></ul>
@@ -480,13 +493,10 @@
       <section id="tplView" hidden>
         <div class="editor-head">
           <div>
-            <h1>Шаблоны</h1>
-            <div class="sub"><span>настройте один раз — в кампании тексты подставляются выбором шаблона, призы добавляются из списка</span></div>
+            <h1 id="tplTitle"></h1>
+            <div class="sub" id="tplSub"></div>
           </div>
-          <div class="head-actions">
-            <button class="btn" type="button" id="tplNewText">+ Шаблон текста</button>
-            <button class="btn primary" type="button" id="tplNewBonus">+ Бонус</button>
-          </div>
+          <div class="head-actions"><button class="btn primary" type="button" id="tplNew"></button></div>
         </div>
         <section class="card" id="tplEditor" hidden>
           <h2 id="tplEditorTitle"></h2>
@@ -497,12 +507,10 @@
             <button class="btn ghost" type="button" id="tplCancel">Отмена</button>
           </div>
         </section>
-        <section class="card">
-          <h2>Шаблоны текста <small>заголовок, подзаголовок, кнопки и условия лендинга</small></h2>
+        <section class="card" id="tplTextCard">
           <table class="segments tpl"><thead><tr><th>Название</th><th>Язык</th><th>Заголовок</th><th></th><th></th></tr></thead><tbody id="tplTextRows"></tbody></table>
         </section>
-        <section class="card">
-          <h2>Бонусы <small>приз сундука: промокод, название, описание, вес, цвет и иконка; ссылка строится из проекта кампании</small></h2>
+        <section class="card" id="tplBonusCard">
           <table class="segments tpl"><thead><tr><th>Название</th><th>Язык</th><th>Приз</th><th>Промокод · вес</th><th></th></tr></thead><tbody id="tplBonusRows"></tbody></table>
         </section>
       </section>
