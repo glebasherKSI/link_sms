@@ -309,7 +309,19 @@ async function saveCampaign(slug, body) {
   return [200, campaign];
 }
 
+// Bitly-style address for a link saved without one: 6 chars of a-z0-9 (~2 billion), free in our lists.
+// shortcut: a deleted link stays in Shlink and is not checked here; a clash is ~1 in 2 billion per deleted link
+function randomLinkSlug() {
+  const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const taken = new Set([...Object.keys(links), ...Object.values(campaigns).flatMap(usedSlugs)]);
+  for (;;) {
+    const s = Array.from({ length: 6 }, () => abc[crypto.randomInt(abc.length)]).join('');
+    if (!taken.has(s)) return s;
+  }
+}
+
 async function saveLink(slug, body) {
+  slug ||= randomLinkSlug();
   const { link, errors } = validateLink(body, slug, projects);
   if (Object.values(campaigns).flatMap(usedSlugs).includes(slug)) errors.push(`Адрес «${slug}» уже занят кампанией`);
   if (errors.length) return [422, { errors }];
@@ -738,7 +750,7 @@ const server = http.createServer(async (req, res) => {
         const counts = visitCounts();
         return send(res, 200, Object.values(links).map((l) => ({ ...l, visits: counts.get(l.slug) ?? null })));
       }
-      m = pathname.match(/^\/api\/links\/([^/]+)$/);
+      m = pathname.match(/^\/api\/links\/([^/]*)$/); // empty slug on PUT = generate one
       if (m && req.method === 'PUT') {
         const [status, body] = await saveLink(decodeURIComponent(m[1]), await readJson(req, 10_000));
         return send(res, status, body);
