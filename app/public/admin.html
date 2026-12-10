@@ -275,6 +275,7 @@
         <button type="button" role="menuitem" id="menuTplBonus">Шаблоны бонусов</button>
       </div></div>
     </div>
+    <button type="button" id="tabLinks">Ссылки</button>
     <button type="button" id="tabProjects">Проекты</button>
     <button type="button" id="tabSegments">Сегменты</button>
     <button type="button" id="tabMailings">Рассылки</button>
@@ -319,6 +320,45 @@
           <p class="hint" style="margin-top:12px">Если поменять шаблон и сохранить, все кампании проекта пересохранятся — короткие ссылки из уже отправленных рассылок поведут на новый адрес.</p>
           <div id="projectStatus" role="status"></div>
         </div>
+      </section>
+
+      <section id="linksView" hidden>
+        <div class="editor-head">
+          <div><h1>Ссылки</h1>
+            <div class="sub">Короткая ссылка без лендинга: переход сразу на сайт проекта. Работает через наш Shlink, переходы считаются так же, как у кампаний.</div>
+          </div>
+        </div>
+        <form class="card" id="linkForm">
+          <div class="grid">
+            <label>Адрес<input name="slug" required placeholder="rox-fs50" pattern="[a-z0-9][a-z0-9\-]{1,39}"></label>
+            <label>Название<input name="title" maxlength="100" placeholder="Rox — 50 FS в Telegram"></label>
+            <label>Проект<select name="project"><option value="">— своя ссылка —</option></select></label>
+            <label>Промокод<input name="code" placeholder="FS50 (необязательно)"></label>
+            <label>Своя ссылка<input name="url" type="url" placeholder="https://… (вместо проекта)"></label>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:14px">
+            <button class="btn primary" type="submit" id="linkSave">Создать</button>
+            <button class="btn ghost" type="button" id="linkReset">Очистить</button>
+          </div>
+          <p class="hint" style="margin-top:10px">Адрес после создания не меняется. Удаление убирает ссылку из списка, но в Shlink она остаётся и продолжает вести на сайт.</p>
+          <div id="linkStatus" role="status" style="white-space:pre-line;margin-top:8px"></div>
+        </form>
+        <div class="card">
+          <div class="table-scroll">
+            <table class="segments">
+              <thead><tr><th>Короткая ссылка</th><th>Название</th><th>Переходы</th><th>Куда ведёт</th><th></th></tr></thead>
+              <tbody id="linkRows"></tbody>
+            </table>
+          </div>
+        </div>
+        <section id="linkStats" hidden>
+          <div class="stats-toolbar">
+            <h2 id="linkStatsTitle" style="margin:0 auto 0 0"></h2>
+            <select id="linkStatsDays" aria-label="Период" style="width:auto"><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option></select>
+            <button class="btn ghost sm" type="button" id="linkStatsClose">Закрыть</button>
+          </div>
+          <div id="linkStatsBody"></div>
+        </section>
       </section>
 
       <section id="segmentsView" hidden>

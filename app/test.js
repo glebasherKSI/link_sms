@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
-  validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
+  validateLink, validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
   phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   encodeDataset, describeColumns, matchRows, cell, projectCountryPairs, pickVersion, validateTemplate, themeOf,
 } = require('./lib');
@@ -329,4 +329,16 @@ test('rejects unsafe or broken input', () => {
   }
   assert.ok(validateCampaign(ok(), 'Bad Slug').errors.length);
   assert.ok(validateCampaign(ok(), 'admin').errors.some((e) => e.includes('зарезервирован')));
+});
+
+test('links: project template + optional code, or an own URL', () => {
+  const projects = { rox: { template: 'https://rox.example/?promo={code}' } };
+  const p = validateLink({ project: 'rox', code: 'FS50', title: 'Тест' }, 'rox-fs', projects);
+  assert.deepStrictEqual(p.errors, []);
+  assert.strictEqual(p.link.target, 'https://rox.example/?promo=FS50&utm_content=fs50');
+  assert.strictEqual(validateLink({ project: 'rox' }, 'rox-main', projects).link.target, 'https://rox.example/?promo=');
+  assert.strictEqual(validateLink({ url: 'https://x.example/a' }, 'own').link.target, 'https://x.example/a');
+  assert.strictEqual(validateLink({}, 'empty').errors.length, 1);
+  assert.strictEqual(validateLink({ url: 'javascript:x', code: 'bad code' }, 'admin').errors.length, 3);
+  assert.ok(validateLink({ project: 'nope' }, 'ok-slug', projects).errors[0].includes('не найден'));
 });

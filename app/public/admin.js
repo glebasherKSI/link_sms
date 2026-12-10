@@ -731,11 +731,13 @@ function barCard(title, rows, total) {
   return el('section', { className: 'card' }, el('h3', { textContent: title }), list);
 }
 
-// Two series, one axis (both are visit counts), crosshair tooltip on hover.
-function lineChart(daily) {
+const CAMPAIGN_SERIES = [['landing', 'var(--s1)', 'Переходы'], ['bonus', 'var(--s2)', 'Выбрали бонус']];
+
+// Series share one axis (all are visit counts), crosshair tooltip on hover.
+function lineChart(daily, series = CAMPAIGN_SERIES, box = $('#statsBody')) {
   // drawn at the real pixel width so axis text stays 11px instead of being scaled down
-  const W = Math.max(420, $('#statsBody').clientWidth - 42); const H = 260; const L = 40; const R = 16; const T = 12; const B = 28;
-  const max = Math.max(4, ...daily.flatMap((d) => [d.landing, d.bonus]));
+  const W = Math.max(420, box.clientWidth - 42); const H = 260; const L = 40; const R = 16; const T = 12; const B = 28;
+  const max = Math.max(4, ...daily.flatMap((d) => series.map(([k]) => d[k])));
   const step = Math.pow(10, Math.floor(Math.log10(max / 4)));
   const tick = [1, 2, 5, 10].map((m) => m * step).find((t) => max / t <= 5);
   const top = Math.ceil(max / tick) * tick;
@@ -758,7 +760,7 @@ function lineChart(daily) {
     t.textContent = new Date(`${d.date}T00:00:00Z`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' });
     svg.append(t);
   });
-  for (const [key, color] of [['landing', 'var(--s1)'], ['bonus', 'var(--s2)']]) {
+  for (const [key, color] of series) {
     svg.append(svgEl('polyline', {
       points: daily.map((d, i) => `${x(i)},${y(d[key])}`).join(' '),
       fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
@@ -766,7 +768,7 @@ function lineChart(daily) {
   }
 
   const cross = svgEl('line', { y1: T, y2: H - B, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' });
-  const dots = ['var(--s1)', 'var(--s2)'].map((c) => svgEl('circle', { r: 4.5, fill: c, stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' }));
+  const dots = series.map(([, c]) => svgEl('circle', { r: 4.5, fill: c, stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' }));
   const hit = svgEl('rect', { x: L, y: T, width: W - L - R, height: H - T - B, fill: 'transparent' });
   svg.append(cross, ...dots, hit);
 
@@ -781,16 +783,14 @@ function lineChart(daily) {
     const i = Math.max(0, Math.min(daily.length - 1, Math.round(((sx - L) / (W - L - R)) * (daily.length - 1))));
     const d = daily[i];
     cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i));
-    dots[0].setAttribute('cx', x(i)); dots[0].setAttribute('cy', y(d.landing));
-    dots[1].setAttribute('cx', x(i)); dots[1].setAttribute('cy', y(d.bonus));
+    series.forEach(([k], j) => { dots[j].setAttribute('cx', x(i)); dots[j].setAttribute('cy', y(d[k])); });
     [cross, ...dots].forEach((n) => n.setAttribute('visibility', 'visible'));
     tip.hidden = false;
     tip.style.left = `${(x(i) / W) * 100}%`;
-    tip.style.top = `${(Math.min(y(d.landing), y(d.bonus)) / H) * 100}%`;
+    tip.style.top = `${(Math.min(...series.map(([k]) => y(d[k]))) / H) * 100}%`;
     tip.replaceChildren(
       el('b', { textContent: new Date(`${d.date}T00:00:00Z`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' }) }),
-      el('div', {}, el('i', { style: 'background:var(--s1)' }), `Переходы: ${fmt(d.landing)}`),
-      el('div', {}, el('i', { style: 'background:var(--s2)' }), `Выбрали бонус: ${fmt(d.bonus)}`));
+      ...series.map(([k, c, label]) => el('div', {}, el('i', { style: `background:${c}` }), `${label}: ${fmt(d[k])}`)));
   });
   return wrap;
 }
@@ -858,11 +858,12 @@ function showTab(name) {
   const full = name !== 'campaigns';
   // template pages live under the Campaigns tab (its hover menu)
   const tab = name.startsWith('tpl-') ? 'campaigns' : name;
-  for (const t of ['Projects', 'Campaigns', 'Mailings', 'Segments']) $(`#tab${t}`).setAttribute('aria-current', String(tab === t.toLowerCase()));
+  for (const t of ['Links', 'Projects', 'Campaigns', 'Mailings', 'Segments']) $(`#tab${t}`).setAttribute('aria-current', String(tab === t.toLowerCase()));
   $('#shell').classList.toggle('full', full);
   $('#tplView').hidden = !name.startsWith('tpl-');
   $('#bulk').hidden ||= full;
   $('#projectsView').hidden = name !== 'projects';
+  $('#linksView').hidden = name !== 'links';
   $('#mailingsView').hidden = name !== 'mailings';
   $('#segmentsView').hidden = name !== 'segments';
   form.hidden = full || !form.dataset.open;
@@ -871,6 +872,7 @@ function showTab(name) {
 }
 
 $('#tabProjects').addEventListener('click', () => showTab('projects'));
+$('#tabLinks').addEventListener('click', () => { showTab('links'); loadLinks(); });
 $('#tabCampaigns').addEventListener('click', () => showTab('campaigns'));
 // a click closes the hover menu: it stays open while focus is inside it
 const fromMenu = (fn) => () => { document.activeElement.blur(); fn(); };
@@ -879,6 +881,105 @@ $('#menuTplText').addEventListener('click', fromMenu(() => openTemplates('text')
 $('#menuTplBonus').addEventListener('click', fromMenu(() => openTemplates('bonus')));
 $('#tabMailings').addEventListener('click', () => { showTab('mailings'); loadMailings(); loadSegments(); });
 $('#tabSegments').addEventListener('click', () => { showTab('segments'); loadSegments(); });
+
+// ---------- links: short link straight to a project, no landing ----------
+
+const linkForm = $('#linkForm');
+let links = [];
+
+async function loadLinks() {
+  const r = await fetch('/api/links');
+  links = r.ok ? await r.json() : [];
+  links.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const pick = linkForm.elements.project;
+  const keep = pick.value;
+  pick.replaceChildren(el('option', { value: '', textContent: '— своя ссылка —' }), ...projects.map((p) => el('option', { value: p.id, textContent: p.name })));
+  pick.value = keep;
+  $('#linkRows').replaceChildren(...links.map(linkRow));
+}
+
+function linkRow(l) {
+  const short = l.shortUrl || l.slug;
+  const edit = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Изменить' });
+  edit.addEventListener('click', () => {
+    for (const f of ['slug', 'title', 'project', 'code', 'url']) linkForm.elements[f].value = l[f] || '';
+    linkForm.elements.slug.readOnly = true;
+    $('#linkSave').textContent = 'Сохранить';
+    linkForm.scrollIntoView({ behavior: 'smooth' });
+  });
+  const stats = el('button', { type: 'button', className: 'btn sm', textContent: 'Статистика' });
+  stats.addEventListener('click', () => { linkStatsSlug = l.slug; loadLinkStats(); });
+  const del = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Удалить' });
+  del.addEventListener('click', async () => {
+    if (!confirm(`Удалить ссылку «${l.slug}» из списка?`)) return;
+    const r = await fetch(`/api/links/${encodeURIComponent(l.slug)}`, { method: 'DELETE' });
+    if (r.ok) loadLinks();
+  });
+  return el('tr', {},
+    el('td', {}, el('a', { href: l.shortUrl || '#', target: '_blank', rel: 'noopener', textContent: short }), ' ', l.shortUrl ? copyButton(l.shortUrl) : null),
+    el('td', { textContent: l.title || '' }),
+    el('td', { textContent: l.visits == null ? '—' : fmt(l.visits) }),
+    el('td', { textContent: l.target, title: l.target, style: 'max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }),
+    el('td', {}, stats, ' ', edit, ' ', del));
+}
+
+let linkStatsSlug = null;
+async function loadLinkStats() {
+  const slug = linkStatsSlug;
+  const box = $('#linkStats');
+  const body = $('#linkStatsBody');
+  box.hidden = false;
+  $('#linkStatsTitle').textContent = `Статистика: ${slug}`;
+  body.replaceChildren(el('div', { className: 'muted-box', textContent: 'Загружаю статистику из Shlink…' }));
+  box.scrollIntoView({ behavior: 'smooth' });
+  const r = await fetch(`/api/links/${encodeURIComponent(slug)}/stats?days=${$('#linkStatsDays').value}`);
+  if (slug !== linkStatsSlug) return;
+  const s = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  if (!r.ok) return body.replaceChildren(el('div', { className: 'muted-box', textContent: (s.errors || []).join('; ') }));
+  const top = s.countries[0];
+  body.replaceChildren(
+    el('div', { className: 'kpis' },
+      kpi('Переходы', fmt(s.totals.landing), 'люди, без ботов'),
+      kpi('Боты', fmt(s.totals.bots), 'отсеяны Shlink'),
+      kpi('Главная страна', top ? (top.code ? regionName.of(top.code) : top.name) : '—', top ? `${fmt(top.count)} переходов` : 'пока никого'),
+      kpi('Устройства', s.os[0]?.name || '—', s.os[0] ? `${fmt(s.os[0].count)} переходов` : 'пока никого')),
+    el('section', { className: 'card' }, el('h3', { textContent: 'По дням' }), lineChart(s.daily, [['landing', 'var(--s1)', 'Переходы']], body)),
+    el('div', { className: 'cols' },
+      barCard('Страны', s.countries.map((c) => ({ ...c, name: c.code ? regionName.of(c.code) : c.name })), s.totals.landing),
+      barCard('Устройства (ОС)', s.os, s.totals.landing)),
+  );
+}
+$('#linkStatsDays').addEventListener('change', () => loadLinkStats());
+$('#linkStatsClose').addEventListener('click', () => { $('#linkStats').hidden = true; linkStatsSlug = null; });
+
+function resetLinkForm() {
+  linkForm.reset();
+  linkForm.elements.slug.readOnly = false;
+  $('#linkSave').textContent = 'Создать';
+}
+$('#linkReset').addEventListener('click', () => { resetLinkForm(); $('#linkStatus').textContent = ''; });
+
+linkForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = linkForm.elements;
+  const status = $('#linkStatus');
+  status.style.color = '';
+  status.textContent = 'Сохраняю…';
+  const r = await fetch(`/api/links/${encodeURIComponent(f.slug.value.trim())}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: f.title.value, project: f.project.value, code: f.code.value, url: f.url.value }),
+  });
+  const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  if (!r.ok) {
+    status.style.color = 'var(--err)';
+    status.textContent = (body.errors || [`Ошибка ${r.status}`]).join('\n');
+    return;
+  }
+  status.style.color = 'var(--ok)';
+  status.textContent = `Готово: ${body.shortUrl || body.slug} → ${body.target}`;
+  resetLinkForm();
+  loadLinks();
+});
 
 // ---------- segments ----------
 

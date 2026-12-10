@@ -61,6 +61,25 @@ function validateProject(input, id) {
   return { project: { id, name, template, accent, bg, logo }, errors };
 }
 
+// Plain short link without a landing: slug -> project link (template + promo code) or an own URL.
+function validateLink(input, slug, projects = {}) {
+  const errors = [];
+  const o = input && typeof input === 'object' ? input : {};
+  if (!SLUG.test(slug || '')) errors.push('Адрес: 2–40 символов, латиница в нижнем регистре, цифры, дефис');
+  if (RESERVED.includes(slug)) errors.push(`Адрес «${slug}» зарезервирован, выберите другой`);
+  const project = typeof o.project === 'string' ? o.project : '';
+  const code = typeof o.code === 'string' ? o.code.trim() : '';
+  if (code && !CODE.test(code)) errors.push('Промокод: латиница, цифры, _ (до 30)');
+  const url = typeof o.url === 'string' && o.url.trim() ? httpUrl(o.url.trim()) : '';
+  if (url === null) errors.push('Своя ссылка должна начинаться с http:// или https://');
+  const template = projects[project]?.template;
+  if (project && !template) errors.push(`Проект «${project}» не найден в справочнике`);
+  const target = url || (template ? buildUrl(template, code, {}) : '');
+  if (!project && !url && url !== null) errors.push('Выберите проект или укажите свою ссылку');
+  const title = typeof o.title === 'string' ? o.title.trim().slice(0, 100) : '';
+  return { link: { slug, title, project, code, url: url || '', target }, errors };
+}
+
 function validateCampaign(input, slug, projects = {}) {
   const errors = [];
   const o = input && typeof input === 'object' ? input : {};
@@ -619,4 +638,4 @@ async function allVisitCounts(cfg) {
   return counts;
 }
 
-module.exports = { allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

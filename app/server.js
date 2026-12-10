@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {
   COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
-  allVisitCounts, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
+  validateLink, allVisitCounts, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 const { openDraws } = require('./draws');
 
@@ -37,6 +37,7 @@ const load = (name) => {
 };
 const campaigns = load('campaigns.json');
 const projects = load('projects.json');
+const links = load('links.json'); // plain short links: slug -> project or own URL, no landing
 const templates = load('templates.json'); // reusable landing texts and prizes, applied in the campaign form
 for (const t of Object.values(templates)) if (t.kind === 'text' && !t.langs) templates[t.id] = validateTemplate(t, t.id).template;
 // "campaign:recipient" -> prize code, in SQLite (the old draws.json is imported once)
@@ -287,9 +288,9 @@ function withStats(c, counts) {
 
 async function saveCampaign(slug, body) {
   const { campaign, errors } = validateCampaign(body, slug, projects);
-  const taken = new Set(Object.values(campaigns).filter((c) => c.slug !== slug).flatMap(usedSlugs));
+  const taken = new Set([...Object.values(campaigns).filter((c) => c.slug !== slug).flatMap(usedSlugs), ...Object.keys(links)]);
   const clash = usedSlugs(campaign).filter((s) => taken.has(s));
-  if (clash.length) errors.push(`Адреса уже заняты другой кампанией: ${clash.join(', ')}`);
+  if (clash.length) errors.push(`Адреса уже заняты другой кампанией или ссылкой: ${clash.join(', ')}`);
   if (errors.length) return [422, { errors }];
 
   if (shlink) {
@@ -306,6 +307,23 @@ async function saveCampaign(slug, body) {
   campaigns[slug] = campaign;
   persist();
   return [200, campaign];
+}
+
+async function saveLink(slug, body) {
+  const { link, errors } = validateLink(body, slug, projects);
+  if (Object.values(campaigns).flatMap(usedSlugs).includes(slug)) errors.push(`Адрес «${slug}» уже занят кампанией`);
+  if (errors.length) return [422, { errors }];
+  if (shlink) {
+    try {
+      link.shortUrl = await upsertShortUrl(shlink, slug, link.target, link.title || slug);
+    } catch (e) {
+      return [502, { errors: [e.message] }];
+    }
+  }
+  link.updatedAt = new Date().toISOString();
+  links[slug] = link;
+  persist('links.json', links);
+  return [200, link];
 }
 
 // Copies a campaign into the languages it does not have yet; every copy gets its own short links.
@@ -401,7 +419,20 @@ async function saveProject(id, body) {
     const [status, out] = await saveCampaign(c.slug, c);
     (status === 200 ? resynced : failed).push(status === 200 ? c.slug : `${c.slug}: ${out.errors.join('; ')}`);
   }
+  for (const l of sameLinks ? [] : Object.values(links).filter((x) => x.project === id)) {
+    const [status, out] = await saveLink(l.slug, l);
+    (status === 200 ? resynced : failed).push(status === 200 ? l.slug : `${l.slug}: ${out.errors.join('; ')}`);
+  }
   return [failed.length ? 207 : 200, { project, resynced, failed }];
+}
+
+// ?days=7|30|90 (default 30) -> start of the first day, UTC
+function statsPeriod(req) {
+  const asked = Number(new URL(req.url, 'http://x').searchParams.get('days'));
+  const days = [7, 30, 90].includes(asked) ? asked : 30;
+  const since = new Date(Date.now() - (days - 1) * 86400000);
+  since.setUTCHours(0, 0, 0, 0);
+  return { days, since };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -478,16 +509,23 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { targets: codes.map((c) => (tpl && /^[A-Za-z0-9_]{1,30}$/.test(c) ? buildUrl(tpl, c, utm) : '')) });
     }
 
+    m = pathname.match(/^\/api\/links\/([^/]+)\/stats$/);
+    if (m && req.method === 'GET') {
+      if (!authed(req)) return unauthorized(res);
+      const l = links[decodeURIComponent(m[1])];
+      if (!l) return send(res, 404, { errors: ['Ссылка не найдена'] });
+      if (!shlink) return send(res, 503, { errors: ['Shlink не подключён: статистики нет'] });
+      const { days, since } = statsPeriod(req);
+      return send(res, 200, aggregateVisits({ landing: await fetchVisits(shlink, l.slug, since), bonuses: [], days }));
+    }
+
     m = pathname.match(/^\/api\/campaigns\/([^/]+)\/stats$/);
     if (m && req.method === 'GET') {
       if (!authed(req)) return unauthorized(res);
       const c = campaigns[decodeURIComponent(m[1])];
       if (!c) return send(res, 404, { errors: ['Кампания не найдена'] });
       if (!shlink) return send(res, 503, { errors: ['Shlink не подключён: статистики нет'] });
-      const days = [7, 30, 90].includes(Number(new URL(req.url, 'http://x').searchParams.get('days')))
-        ? Number(new URL(req.url, 'http://x').searchParams.get('days')) : 30;
-      const since = new Date(Date.now() - (days - 1) * 86400000);
-      since.setUTCHours(0, 0, 0, 0);
+      const { days, since } = statsPeriod(req);
       const [landing, ...bonusVisits] = await Promise.all([
         fetchVisits(shlink, c.slug, since),
         ...c.bonuses.map((b) => fetchVisits(shlink, bonusSlug(c.slug, b.code), since)),
@@ -686,10 +724,29 @@ const server = http.createServer(async (req, res) => {
         return send(res, status, body);
       }
       if (m && req.method === 'DELETE') {
-        const users = Object.values(campaigns).filter((c) => c.project === id).map((c) => c.slug);
-        if (users.length) return send(res, 409, { errors: [`Проект используется в кампаниях: ${users.join(', ')}`] });
+        const users = [...Object.values(campaigns), ...Object.values(links)].filter((c) => c.project === id).map((c) => c.slug);
+        if (users.length) return send(res, 409, { errors: [`Проект используется в кампаниях или ссылках: ${users.join(', ')}`] });
         delete projects[id];
         persist('projects.json', projects);
+        return send(res, 200, { ok: true });
+      }
+    }
+
+    if (pathname.startsWith('/api/links')) {
+      if (!authed(req)) return unauthorized(res);
+      if (pathname === '/api/links' && req.method === 'GET') {
+        const counts = visitCounts();
+        return send(res, 200, Object.values(links).map((l) => ({ ...l, visits: counts.get(l.slug) ?? null })));
+      }
+      m = pathname.match(/^\/api\/links\/([^/]+)$/);
+      if (m && req.method === 'PUT') {
+        const [status, body] = await saveLink(decodeURIComponent(m[1]), await readJson(req, 10_000));
+        return send(res, status, body);
+      }
+      // like campaigns: the Shlink link stays (it keeps redirecting and keeps its visit history)
+      if (m && req.method === 'DELETE') {
+        delete links[decodeURIComponent(m[1])];
+        persist('links.json', links);
         return send(res, 200, { ok: true });
       }
     }
