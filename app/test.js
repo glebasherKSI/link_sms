@@ -343,7 +343,10 @@ test('links: project template + optional code, or an own URL', () => {
   assert.ok(validateLink({ project: 'nope' }, 'ok-slug', projects).errors[0].includes('не найден'));
   const utm = { utmSource: 'tm', utmMedium: 'sms', utmCampaign: 'freespins' };
   assert.strictEqual(validateLink({ project: 'rox', code: 'GIFT11', ...utm }, 'u1', projects).link.target,
-    'https://rox.example/?promo=GIFT11&utm_source=tm&utm_medium=sms&utm_campaign=freespins&utm_content=gift11');
+    'https://rox.example/?promo=GIFT11&utm_source=tm&utm_medium=sms&utm_campaign=freespins&utm_content=gift11'); // saved before utm_content existed
+  assert.strictEqual(validateLink({ project: 'rox', code: 'GIFT11', ...utm, utmContent: 'tg-post' }, 'u3', projects).link.target,
+    'https://rox.example/?promo=GIFT11&utm_source=tm&utm_medium=sms&utm_campaign=freespins&utm_content=tg-post');
+  assert.strictEqual(validateLink({ project: 'rox', code: 'GIFT11', utmContent: '' }, 'u4', projects).link.target, 'https://rox.example/?promo=GIFT11');
   assert.strictEqual(validateLink({ url: 'https://x.example/a?z=1', ...utm }, 'u2').link.target,
     'https://x.example/a?z=1&utm_source=tm&utm_medium=sms&utm_campaign=freespins');
 });

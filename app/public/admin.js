@@ -672,9 +672,9 @@ function showView(view) {
   if (view === 'stats') loadStats();
 }
 $$('.subtabs button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
-$$('.seg button').forEach((b) => b.addEventListener('click', () => {
+$$('#statsView .seg button').forEach((b) => b.addEventListener('click', () => {
   statsDays = Number(b.dataset.days);
-  $$('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  $$('#statsView .seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   loadStats();
 }));
 $('#refreshStats').addEventListener('click', () => loadStats());
@@ -858,12 +858,13 @@ function showTab(name) {
   const full = name !== 'campaigns';
   // template pages live under the Campaigns tab (its hover menu)
   const tab = name.startsWith('tpl-') ? 'campaigns' : name;
-  for (const t of ['Links', 'Projects', 'Campaigns', 'Mailings', 'Segments']) $(`#tab${t}`).setAttribute('aria-current', String(tab === t.toLowerCase()));
+  for (const t of ['Links', 'Analytics', 'Projects', 'Campaigns', 'Mailings', 'Segments']) $(`#tab${t}`).setAttribute('aria-current', String(tab === t.toLowerCase()));
   $('#shell').classList.toggle('full', full);
   $('#tplView').hidden = !name.startsWith('tpl-');
   $('#bulk').hidden ||= full;
   $('#projectsView').hidden = name !== 'projects';
   $('#linksView').hidden = name !== 'links';
+  $('#analyticsView').hidden = name !== 'analytics';
   $('#mailingsView').hidden = name !== 'mailings';
   $('#segmentsView').hidden = name !== 'segments';
   form.hidden = full || !form.dataset.open;
@@ -873,6 +874,7 @@ function showTab(name) {
 
 $('#tabProjects').addEventListener('click', () => showTab('projects'));
 $('#tabLinks').addEventListener('click', () => { showTab('links'); loadLinks(); });
+$('#tabAnalytics').addEventListener('click', () => { showTab('analytics'); openAnalytics(); });
 $('#tabCampaigns').addEventListener('click', () => showTab('campaigns'));
 // a click closes the hover menu: it stays open while focus is inside it
 const fromMenu = (fn) => () => { document.activeElement.blur(); fn(); };
@@ -923,7 +925,7 @@ function linkRow(l) {
     const r = await fetch(`/api/links/${encodeURIComponent(l.slug)}`, { method: 'DELETE' });
     if (r.ok) loadLinks();
   });
-  const meta = [l.project ? projectName(l.project) : 'своя ссылка', l.code, [l.utmSource, l.utmMedium, l.utmCampaign].filter(Boolean).join(' / ')].filter(Boolean).join(' · ');
+  const meta = [l.project ? projectName(l.project) : 'своя ссылка', l.code, [l.utmSource, l.utmMedium, l.utmCampaign, l.utmContent].filter(Boolean).join(' / ')].filter(Boolean).join(' · ');
   return el('tr', {},
     el('td', {}, el('div', { className: 'short' },
       el('a', { href: l.shortUrl || '#', target: '_blank', rel: 'noopener', textContent: short, title: l.shortUrl || '' }), l.shortUrl ? copyButton(l.shortUrl) : null)),
@@ -938,7 +940,7 @@ function openLinkForm(l = null) {
   linkForm.reset();
   const f = linkForm.elements;
   const v = l || { ...savedUtm() };
-  for (const k of ['slug', 'title', 'project', 'code', 'url', 'utmSource', 'utmMedium', 'utmCampaign']) f[k].value = v[k] || '';
+  for (const k of ['slug', 'title', 'project', 'code', 'url', 'utmSource', 'utmMedium', 'utmCampaign', 'utmContent']) f[k].value = v[k] || '';
   f.slug.readOnly = !!l;
   linkForm.querySelector('details').open = !!(l && l.url);
   $('#linkFormTitle').textContent = l ? `Ссылка ${l.slug}` : 'Новая ссылка';
@@ -956,7 +958,7 @@ linkForm.addEventListener('submit', async (ev) => {
   const status = $('#linkStatus');
   status.style.color = '';
   status.textContent = 'Сохраняю…';
-  const data = Object.fromEntries(['title', 'project', 'code', 'url', 'utmSource', 'utmMedium', 'utmCampaign'].map((k) => [k, f[k].value]));
+  const data = Object.fromEntries(['title', 'project', 'code', 'url', 'utmSource', 'utmMedium', 'utmCampaign', 'utmContent'].map((k) => [k, f[k].value]));
   const r = await fetch(`/api/links/${encodeURIComponent(f.slug.value.trim())}`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   });
@@ -966,7 +968,7 @@ linkForm.addEventListener('submit', async (ev) => {
     status.textContent = (body.errors || [`Ошибка ${r.status}`]).join('\n');
     return;
   }
-  localStorage.setItem(UTM_KEY, JSON.stringify({ utmSource: data.utmSource, utmMedium: data.utmMedium, utmCampaign: data.utmCampaign }));
+  localStorage.setItem(UTM_KEY, JSON.stringify({ utmSource: data.utmSource, utmMedium: data.utmMedium, utmCampaign: data.utmCampaign, utmContent: data.utmContent }));
   linkForm.hidden = true;
   $('#linkSearch').value = '';
   await loadLinks();
@@ -980,6 +982,7 @@ function openLinkBulk() {
   $('#lbSource').value = u.utmSource || '';
   $('#lbMedium').value = u.utmMedium || '';
   $('#lbCampaign').value = u.utmCampaign || '';
+  $('#lbContent').value = u.utmContent || '';
   $('#lbResult').replaceChildren();
   $('#lbProjects').replaceChildren(...projects.map((p) => {
     const box = el('input', { type: 'checkbox', value: p.id });
@@ -1039,7 +1042,7 @@ $('#lbCreate').addEventListener('click', async () => {
   const rows = lbPicked().map((r) => ({ id: lbBox(r).value, code: lbCode(r).value.trim() }));
   const out = $('#lbResult');
   if (!rows.length) return out.replaceChildren(el('div', { className: 'errors-box', textContent: 'Отметьте хотя бы один проект' }));
-  const utm = { utmSource: $('#lbSource').value, utmMedium: $('#lbMedium').value, utmCampaign: $('#lbCampaign').value };
+  const utm = { utmSource: $('#lbSource').value, utmMedium: $('#lbMedium').value, utmCampaign: $('#lbCampaign').value, utmContent: $('#lbContent').value };
   $('#lbCreate').disabled = true;
   out.replaceChildren(el('div', { className: 'hint', textContent: `Создаю ${rows.length} ссылок…` }));
   const r = await fetch('/api/links/bulk', {
@@ -1094,6 +1097,153 @@ async function loadLinkStats() {
 }
 $('#linkStatsDays').addEventListener('change', () => loadLinkStats());
 $('#linkStatsClose').addEventListener('click', () => { $('#linkStats').hidden = true; linkStatsSlug = null; });
+
+// ---------- analytics: one report over many short links, printable to PDF ----------
+
+let anMode = 'all';
+let anLast = null; // last built report, so "PDF" prints what is on screen
+
+// plain links and (optionally) campaign landings, as one list of addresses
+function anItems() {
+  const own = links.map((l) => ({ slug: l.slug, title: l.title || l.slug, project: l.project, code: l.code, kind: 'ссылка', short: l.shortUrl || l.slug }));
+  const camp = $('#anCampaigns').checked
+    ? campaigns.map((c) => ({ slug: c.slug, title: `${c.title || c.slug}${c.lang ? ` · ${c.lang.toUpperCase()}` : ''}`, project: c.project, code: '', kind: 'кампания', short: c.shortUrl || c.slug }))
+    : [];
+  return [...own, ...camp];
+}
+
+function anPicked() {
+  const items = anItems();
+  if (anMode === 'projects') {
+    const ids = new Set($$('#anProjects input:checked').map((i) => i.value));
+    return items.filter((i) => ids.has(i.project));
+  }
+  if (anMode === 'links') {
+    const slugs = new Set($$('#anLinks input:checked').map((i) => i.value));
+    return items.filter((i) => slugs.has(i.slug));
+  }
+  return items;
+}
+
+function anFilterText() {
+  if (anMode === 'projects') return `проекты: ${$$('#anProjects input:checked').map((i) => projectName(i.value)).join(', ') || '—'}`;
+  if (anMode === 'links') return 'выбранные ссылки';
+  return $('#anCampaigns').checked ? 'все ссылки и кампании' : 'все ссылки';
+}
+
+function anUpdatePicked() {
+  $('#anPicked').textContent = `В отчёт попадёт адресов: ${anPicked().length}`;
+}
+
+function anRenderLinks() {
+  const keep = new Set($$('#anLinks input:checked').map((i) => i.value));
+  const q = $('#anLinkSearch').value.trim().toLowerCase();
+  const rows = anItems().filter((i) => !q || [i.title, i.slug, i.code, i.project && projectName(i.project)].some((v) => v && v.toLowerCase().includes(q)));
+  $('#anLinks').replaceChildren(...(rows.length ? rows.map((i) => {
+    const box = el('input', { type: 'checkbox', value: i.slug, checked: keep.has(i.slug) });
+    box.addEventListener('change', anUpdatePicked);
+    return el('label', {}, box, el('span', { textContent: i.title }), el('span', { className: 'tag', textContent: i.kind }),
+      el('span', { className: 'n', textContent: [i.project && projectName(i.project), i.slug].filter(Boolean).join(' · ') }));
+  }) : [el('div', { className: 'none hint', textContent: 'Ничего не найдено' })]));
+  // checked links hidden by the search stay picked
+  for (const s of keep) if (!rows.some((r) => r.slug === s)) $('#anLinks').append(el('input', { type: 'checkbox', value: s, checked: true, hidden: true }));
+  anUpdatePicked();
+}
+
+async function openAnalytics() {
+  await loadLinks();
+  const keep = new Set($$('#anProjects input:checked').map((i) => i.value));
+  $('#anProjects').replaceChildren(...projects.map((p) => {
+    const box = el('input', { type: 'checkbox', value: p.id, checked: keep.has(p.id) });
+    box.addEventListener('change', anUpdatePicked);
+    return el('label', {}, box, p.name);
+  }));
+  anRenderLinks();
+}
+
+function anSetMode(mode) {
+  anMode = mode;
+  $$('#anFilters .seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.an === mode)));
+  $('#anProjectsBox').hidden = mode !== 'projects';
+  $('#anLinksBox').hidden = mode !== 'links';
+  anUpdatePicked();
+}
+$$('#anFilters .seg button').forEach((b) => b.addEventListener('click', () => anSetMode(b.dataset.an)));
+$('#anCampaigns').addEventListener('change', anRenderLinks);
+$('#anLinkSearch').addEventListener('input', anRenderLinks);
+$('#anProjAll').addEventListener('click', () => { $$('#anProjects input').forEach((i) => { i.checked = true; }); anUpdatePicked(); });
+$('#anProjNone').addEventListener('click', () => { $$('#anProjects input').forEach((i) => { i.checked = false; }); anUpdatePicked(); });
+$('#anLinkAll').addEventListener('click', () => { $$('#anLinks label input').forEach((i) => { i.checked = true; }); anUpdatePicked(); });
+$('#anLinkNone').addEventListener('click', () => { $$('#anLinks input').forEach((i) => { i.checked = false; }); anRenderLinks(); });
+
+async function anBuild() {
+  const items = anPicked();
+  const out = $('#anReport');
+  if (!items.length) { anLast = null; return out.replaceChildren(el('div', { className: 'errors-box', textContent: 'Нечего показать: выберите проекты или ссылки' })); }
+  const days = Number($('#anDays').value);
+  out.replaceChildren(el('div', { className: 'muted-box', textContent: `Собираю переходы по ${items.length} адресам из Shlink…` }));
+  $('#anShow').disabled = true;
+  const r = await fetch(`/api/analytics?days=${days}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slugs: items.map((i) => i.slug) }),
+  });
+  $('#anShow').disabled = false;
+  const s = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  if (!r.ok) { anLast = null; return out.replaceChildren(el('div', { className: 'errors-box', textContent: (s.errors || []).join('\n') })); }
+  anLast = s;
+
+  const rows = items.map((i) => ({ ...i, count: s.bySlug[i.slug] || 0 })).sort((a, b) => b.count - a.count);
+  const total = s.totals.landing;
+  const byProject = {};
+  for (const i of rows) {
+    const name = i.project ? projectName(i.project) : 'Без проекта';
+    byProject[name] = (byProject[name] || 0) + i.count;
+  }
+  const projectRows = Object.entries(byProject).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  const day = (d) => new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const top = s.countries[0];
+  const active = rows.filter((i) => i.count).length;
+
+  out.replaceChildren(
+    el('div', { className: 'an-head' },
+      el('div', {}, el('h2', { textContent: 'Отчёт по переходам' }),
+        el('div', { className: 'hint', style: 'text-align:left', textContent: `gotzy.link · ${anFilterText()}` })),
+      el('div', { className: 'hint' },
+        el('div', { textContent: `${day(s.from)} — ${day(s.daily[s.daily.length - 1].date)}` }),
+        el('div', { textContent: `Сформирован ${new Date().toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}` }))),
+    el('div', { className: 'kpis' },
+      kpi('Переходы', fmt(total), 'люди, боты отсеяны'),
+      kpi('Ссылок с переходами', `${fmt(active)} из ${fmt(rows.length)}`, 'за период'),
+      kpi('Главная страна', top ? (top.code ? regionName.of(top.code) : top.name) : '—', top ? `${fmt(top.count)} · ${pct(total ? top.count / total : null)}` : 'пока никого'),
+      kpi('Боты', fmt(s.totals.bots), 'отсеяны, в цифры не входят')),
+    el('section', { className: 'card' }, el('h3', { textContent: 'По дням' }), lineChart(s.daily, [['landing', 'var(--s1)', 'Переходы']], out)),
+    el('div', { className: 'cols' },
+      barCard('Проекты', projectRows, total),
+      barCard('Страны', s.countries.map((c) => ({ ...c, name: c.code ? regionName.of(c.code) : c.name })), total),
+      barCard('Устройства (ОС)', s.os, total)),
+    el('section', { className: 'card', style: 'margin-top:16px' },
+      el('h3', { textContent: `Ссылки (${rows.length})` }),
+      el('table', { className: 'an' },
+        el('thead', {}, el('tr', {}, ...['Ссылка', 'Проект', 'Тип', 'Переходы', 'Доля'].map((h) => el('th', { textContent: h })))),
+        el('tbody', {}, ...rows.map((i) => el('tr', {},
+          el('td', {}, i.title, el('small', { textContent: String(i.short).replace(/^https?:\/\//, '') })),
+          el('td', { textContent: [i.project ? projectName(i.project) : '—', i.code].filter(Boolean).join(' · ') }),
+          el('td', { textContent: i.kind }),
+          el('td', { textContent: fmt(i.count) }),
+          el('td', { textContent: pct(total ? i.count / total : null) })))))),
+  );
+}
+$('#anShow').addEventListener('click', anBuild);
+$('#anDays').addEventListener('change', () => { if (anLast) anBuild(); });
+
+// the browser's own "Save as PDF"; the file name comes from the page title
+$('#anPdf').addEventListener('click', async () => {
+  if (!anLast) await anBuild();
+  if (!anLast) return;
+  const title = document.title;
+  document.title = `Аналитика gotzy.link ${new Date().toISOString().slice(0, 10)}`;
+  window.print();
+  document.title = title;
+});
 
 // ---------- segments ----------
 

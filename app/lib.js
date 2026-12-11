@@ -28,12 +28,12 @@ const bonusSlug = (campaignSlug, code) => `${campaignSlug}-${code.toLowerCase().
 
 const usedSlugs = (c) => [c.slug, ...c.bonuses.map((b) => bonusSlug(c.slug, b.code))];
 
-// Project link: template with {code} + UTM tags; utm_content is the promo code in lower case.
+// Project link: template with {code} + UTM tags; utm_content is the promo code in lower case unless utm brings its own.
 function buildUrl(template, code, utm) {
   const href = httpUrl(template.replaceAll('{code}', encodeURIComponent(code)));
   if (!href) return '';
   const url = new URL(href);
-  for (const [k, v] of Object.entries({ ...utm, utm_content: code.toLowerCase() })) if (v) url.searchParams.set(k, v);
+  for (const [k, v] of Object.entries({ ...utm, utm_content: utm.utm_content ?? code.toLowerCase() })) if (v) url.searchParams.set(k, v);
   return url.href;
 }
 
@@ -75,17 +75,19 @@ function validateLink(input, slug, projects = {}) {
   const template = projects[project]?.template;
   if (project && !template) errors.push(`Проект «${project}» не найден в справочнике`);
   const utm = {};
-  for (const [field, key, max] of [['utmSource', 'utm_source', 60], ['utmMedium', 'utm_medium', 60], ['utmCampaign', 'utm_campaign', 100]]) {
+  for (const [field, key, max] of [['utmSource', 'utm_source', 60], ['utmMedium', 'utm_medium', 60], ['utmCampaign', 'utm_campaign', 100], ['utmContent', 'utm_content', 100]]) {
     const v = typeof o[field] === 'string' ? o[field].trim() : '';
     if (v.length > max) errors.push(`${key}: до ${max} символов`);
     utm[key] = v.slice(0, max);
   }
-  // UTM go on the own URL too; utm_content is the promo code (buildUrl skips it when there is none)
+  // typed by hand, empty = none; links saved before the field existed keep the promo code there
+  if (o.utmContent === undefined) utm.utm_content = code.toLowerCase();
+  // UTM go on the own URL too
   const target = url ? buildUrl(url, '', utm) : template ? buildUrl(template, code, utm) : '';
   if (!project && !url && url !== null) errors.push('Выберите проект или укажите свою ссылку');
   const title = typeof o.title === 'string' ? o.title.trim().slice(0, 100) : '';
   return {
-    link: { slug, title, project, code, url: url || '', utmSource: utm.utm_source, utmMedium: utm.utm_medium, utmCampaign: utm.utm_campaign, target },
+    link: { slug, title, project, code, url: url || '', utmSource: utm.utm_source, utmMedium: utm.utm_medium, utmCampaign: utm.utm_campaign, utmContent: utm.utm_content, target },
     errors,
   };
 }

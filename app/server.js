@@ -455,6 +455,24 @@ async function saveProject(id, body) {
   return [failed.length ? 207 : 200, { project, resynced, failed }];
 }
 
+// Summary over any set of short addresses (plain links and campaign landings): one report for the Analytics tab.
+// Shlink answers per address, so they are read 8 at a time.
+async function analytics(body, period) {
+  const known = (s) => links[s] || campaigns[s];
+  const slugs = [...new Set(Array.isArray(body.slugs) ? body.slugs : [])].filter((s) => typeof s === 'string' && known(s));
+  if (!slugs.length) return [422, { errors: ['Нет ссылок для отчёта: выберите ссылки или проекты'] }];
+  if (slugs.length > 1000) return [422, { errors: ['Не больше 1000 ссылок в одном отчёте'] }];
+  const visitsOf = {};
+  for (let i = 0; i < slugs.length; i += 8) {
+    const part = slugs.slice(i, i + 8);
+    const got = await Promise.all(part.map((s) => fetchVisits(shlink, s, period.since)));
+    part.forEach((s, j) => { visitsOf[s] = got[j]; });
+  }
+  const all = slugs.flatMap((s) => visitsOf[s]);
+  const bySlug = Object.fromEntries(slugs.map((s) => [s, visitsOf[s].filter((v) => !v.potentialBot).length]));
+  return [200, { ...aggregateVisits({ landing: all, bonuses: [], days: period.days }), bySlug, from: period.since.toISOString() }];
+}
+
 // ?days=7|30|90 (default 30) -> start of the first day, UTC
 function statsPeriod(req) {
   const asked = Number(new URL(req.url, 'http://x').searchParams.get('days'));
@@ -536,6 +554,13 @@ const server = http.createServer(async (req, res) => {
       const utm = { utm_source: b.utmSource, utm_medium: b.utmMedium, utm_campaign: b.utmCampaign };
       const codes = Array.isArray(b.codes) ? b.codes.slice(0, 12) : [];
       return send(res, 200, { targets: codes.map((c) => (tpl && /^[A-Za-z0-9_]{1,30}$/.test(c) ? buildUrl(tpl, c, utm) : '')) });
+    }
+
+    if (pathname === '/api/analytics' && req.method === 'POST') {
+      if (!authed(req)) return unauthorized(res);
+      if (!shlink) return send(res, 503, { errors: ['Shlink не подключён: статистики нет'] });
+      const [status, body] = await analytics(await readJson(req, 200_000), statsPeriod(req));
+      return send(res, status, body);
     }
 
     m = pathname.match(/^\/api\/links\/([^/]+)\/stats$/);
