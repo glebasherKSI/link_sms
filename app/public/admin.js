@@ -886,6 +886,10 @@ $('#tabSegments').addEventListener('click', () => { showTab('segments'); loadSeg
 
 const linkForm = $('#linkForm');
 let links = [];
+const projectName = (id) => projects.find((p) => p.id === id)?.name || id;
+// the last UTM typed in either form come back next time: they rarely change between links
+const UTM_KEY = 'linkUtm';
+const savedUtm = () => { try { return JSON.parse(localStorage.getItem(UTM_KEY)) || {}; } catch { return {}; } };
 
 async function loadLinks() {
   const r = await fetch('/api/links');
@@ -895,18 +899,22 @@ async function loadLinks() {
   const keep = pick.value;
   pick.replaceChildren(el('option', { value: '', textContent: '— своя ссылка —' }), ...projects.map((p) => el('option', { value: p.id, textContent: p.name })));
   pick.value = keep;
-  $('#linkRows').replaceChildren(...links.map(linkRow));
+  renderLinks();
 }
 
+function renderLinks() {
+  const q = $('#linkSearch').value.trim().toLowerCase();
+  const shown = links.filter((l) => !q || [l.slug, l.title, l.code, l.project && projectName(l.project), l.target].some((v) => v && v.toLowerCase().includes(q)));
+  $('#linkTotal').textContent = q ? `${shown.length} из ${links.length}` : `${links.length} ссылок`;
+  $('#linkRows').replaceChildren(...(shown.length ? shown.map(linkRow)
+    : [el('tr', {}, el('td', { colSpan: 4, className: 'muted-box', textContent: links.length ? 'Ничего не найдено' : 'Ссылок пока нет' }))]));
+}
+$('#linkSearch').addEventListener('input', renderLinks);
+
 function linkRow(l) {
-  const short = l.shortUrl || l.slug;
+  const short = (l.shortUrl || l.slug).replace(/^https?:\/\//, '');
   const edit = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Изменить' });
-  edit.addEventListener('click', () => {
-    for (const f of ['slug', 'title', 'project', 'code', 'url']) linkForm.elements[f].value = l[f] || '';
-    linkForm.elements.slug.readOnly = true;
-    $('#linkSave').textContent = 'Сохранить';
-    linkForm.scrollIntoView({ behavior: 'smooth' });
-  });
+  edit.addEventListener('click', () => openLinkForm(l));
   const stats = el('button', { type: 'button', className: 'btn sm', textContent: 'Статистика' });
   stats.addEventListener('click', () => { linkStatsSlug = l.slug; loadLinkStats(); });
   const del = el('button', { type: 'button', className: 'btn ghost sm', textContent: 'Удалить' });
@@ -915,13 +923,148 @@ function linkRow(l) {
     const r = await fetch(`/api/links/${encodeURIComponent(l.slug)}`, { method: 'DELETE' });
     if (r.ok) loadLinks();
   });
+  const meta = [l.project ? projectName(l.project) : 'своя ссылка', l.code, [l.utmSource, l.utmMedium, l.utmCampaign].filter(Boolean).join(' / ')].filter(Boolean).join(' · ');
   return el('tr', {},
-    el('td', {}, el('a', { href: l.shortUrl || '#', target: '_blank', rel: 'noopener', textContent: short }), ' ', l.shortUrl ? copyButton(l.shortUrl) : null),
-    el('td', { textContent: l.title || '' }),
+    el('td', {}, el('div', { className: 'short' },
+      el('a', { href: l.shortUrl || '#', target: '_blank', rel: 'noopener', textContent: short, title: l.shortUrl || '' }), l.shortUrl ? copyButton(l.shortUrl) : null)),
+    el('td', {}, el('div', { textContent: l.title || l.slug }), el('div', { className: 'meta', textContent: meta }),
+      el('div', { className: 'to', textContent: l.target, title: l.target })),
     el('td', { textContent: l.visits == null ? '—' : fmt(l.visits) }),
-    el('td', { textContent: l.target, title: l.target, style: 'max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }),
     el('td', {}, stats, ' ', edit, ' ', del));
 }
+
+function openLinkForm(l = null) {
+  $('#linkBulk').hidden = true;
+  linkForm.reset();
+  const f = linkForm.elements;
+  const v = l || { ...savedUtm() };
+  for (const k of ['slug', 'title', 'project', 'code', 'url', 'utmSource', 'utmMedium', 'utmCampaign']) f[k].value = v[k] || '';
+  f.slug.readOnly = !!l;
+  linkForm.querySelector('details').open = !!(l && l.url);
+  $('#linkFormTitle').textContent = l ? `Ссылка ${l.slug}` : 'Новая ссылка';
+  $('#linkSave').textContent = l ? 'Сохранить' : 'Создать';
+  $('#linkStatus').textContent = '';
+  linkForm.hidden = false;
+  linkForm.scrollIntoView({ behavior: 'smooth' });
+}
+$('#linkNew').addEventListener('click', () => openLinkForm());
+$('#linkCancel').addEventListener('click', () => { linkForm.hidden = true; });
+
+linkForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = linkForm.elements;
+  const status = $('#linkStatus');
+  status.style.color = '';
+  status.textContent = 'Сохраняю…';
+  const data = Object.fromEntries(['title', 'project', 'code', 'url', 'utmSource', 'utmMedium', 'utmCampaign'].map((k) => [k, f[k].value]));
+  const r = await fetch(`/api/links/${encodeURIComponent(f.slug.value.trim())}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  });
+  const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  if (!r.ok) {
+    status.style.color = 'var(--err)';
+    status.textContent = (body.errors || [`Ошибка ${r.status}`]).join('\n');
+    return;
+  }
+  localStorage.setItem(UTM_KEY, JSON.stringify({ utmSource: data.utmSource, utmMedium: data.utmMedium, utmCampaign: data.utmCampaign }));
+  linkForm.hidden = true;
+  $('#linkSearch').value = '';
+  await loadLinks();
+});
+
+// ---------- links for many projects at once ----------
+
+function openLinkBulk() {
+  linkForm.hidden = true;
+  const u = savedUtm();
+  $('#lbSource').value = u.utmSource || '';
+  $('#lbMedium').value = u.utmMedium || '';
+  $('#lbCampaign').value = u.utmCampaign || '';
+  $('#lbResult').replaceChildren();
+  $('#lbProjects').replaceChildren(...projects.map((p) => {
+    const box = el('input', { type: 'checkbox', value: p.id });
+    const code = el('input', { placeholder: 'промокод', ariaLabel: `Промокод ${p.name}` });
+    code.addEventListener('input', () => { if (code.value.trim()) box.checked = true; lbCount(); });
+    box.addEventListener('change', lbCount);
+    const row = el('label', {}, box, el('span', { textContent: p.name, title: p.name }), code);
+    row.dataset.name = p.name.toLowerCase();
+    return row;
+  }));
+  $('#lbSearch').value = '';
+  $('#lbPaste').value = '';
+  $('#lbPasteNote').textContent = '';
+  lbCount();
+  $('#linkBulk').hidden = false;
+  $('#linkBulk').scrollIntoView({ behavior: 'smooth' });
+}
+const lbRows = () => $$('#lbProjects label');
+const lbBox = (r) => $('input[type=checkbox]', r);
+const lbCode = (r) => $('input:not([type])', r);
+const lbPicked = () => lbRows().filter((r) => lbBox(r).checked);
+function lbCount() { $('#lbCount').textContent = `Отмечено проектов: ${lbPicked().length}`; }
+$('#linkBulkOpen').addEventListener('click', openLinkBulk);
+$('#lbClose').addEventListener('click', () => { $('#linkBulk').hidden = true; });
+$('#lbSearch').addEventListener('input', () => {
+  const q = $('#lbSearch').value.trim().toLowerCase();
+  for (const r of lbRows()) r.hidden = !!q && !r.dataset.name.includes(q);
+});
+// "all" means all visible, so a search narrows it down
+$('#lbAll').addEventListener('click', () => { for (const r of lbRows()) if (!r.hidden) lbBox(r).checked = true; lbCount(); });
+$('#lbNone').addEventListener('click', () => { for (const r of lbRows()) lbBox(r).checked = false; lbCount(); });
+// Rows copied from a sheet: "project<TAB>code" (also ; , or spaces). Projects match by name or id, any case.
+// A header row ("№ Промокод") has no valid code and is skipped.
+$('#lbPaste').addEventListener('input', () => {
+  const byName = new Map(lbRows().flatMap((r) => [[r.dataset.name, r], [lbBox(r).value, r]]));
+  let filled = 0;
+  const missing = [];
+  for (const line of $('#lbPaste').value.split(/\r?\n/)) {
+    const cells = line.trim().split(/\t|;|,|\s{2,}/).map((c) => c.trim()).filter(Boolean);
+    const code = cells[cells.length - 1] || '';
+    if (cells.length < 2 || !/^[A-Za-z0-9_]{1,30}$/.test(code)) continue;
+    const name = cells.slice(0, -1).join(' ');
+    const row = byName.get(name.toLowerCase());
+    if (!row) { missing.push(name); continue; }
+    lbBox(row).checked = true;
+    lbCode(row).value = code;
+    filled++;
+  }
+  lbCount();
+  $('#lbPasteNote').textContent = [filled ? `Подставлено промокодов: ${filled}` : '',
+    missing.length ? `нет в справочнике проектов: ${missing.join(', ')}` : ''].filter(Boolean).join('; ');
+  $('#lbPasteNote').style.color = missing.length ? 'var(--err)' : 'var(--ok)';
+});
+$('#lbFill').addEventListener('click', () => { for (const r of lbPicked()) lbCode(r).value = $('#lbCode').value.trim(); });
+
+$('#lbCreate').addEventListener('click', async () => {
+  const rows = lbPicked().map((r) => ({ id: lbBox(r).value, code: lbCode(r).value.trim() }));
+  const out = $('#lbResult');
+  if (!rows.length) return out.replaceChildren(el('div', { className: 'errors-box', textContent: 'Отметьте хотя бы один проект' }));
+  const utm = { utmSource: $('#lbSource').value, utmMedium: $('#lbMedium').value, utmCampaign: $('#lbCampaign').value };
+  $('#lbCreate').disabled = true;
+  out.replaceChildren(el('div', { className: 'hint', textContent: `Создаю ${rows.length} ссылок…` }));
+  const r = await fetch('/api/links/bulk', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: $('#lbTitle').value.trim(), ...utm, projects: rows }),
+  });
+  $('#lbCreate').disabled = false;
+  const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
+  if (!r.ok) return out.replaceChildren(el('div', { className: 'errors-box', textContent: (body.errors || [`Ошибка ${r.status}`]).join('\n') }));
+  localStorage.setItem(UTM_KEY, JSON.stringify(utm));
+  // tab-separated, so it pastes into Excel / Google Sheets as columns
+  const tsv = body.created.map((c) => [c.project, c.code, c.shortUrl].join('\t')).join('\n');
+  out.replaceChildren(
+    body.failed.length ? el('div', { className: 'errors-box', textContent: `Не создано:\n${body.failed.join('\n')}` }) : '',
+    el('div', { className: 'versions', style: 'margin-bottom:8px' },
+      el('b', { textContent: `Создано: ${body.created.length}` }), body.created.length ? copyButton(tsv) : null,
+      el('span', { className: 'hint', textContent: 'копируется таблицей: проект, промокод, ссылка' })),
+    el('table', { className: 'links' },
+      el('tbody', {}, ...body.created.map((c) => el('tr', {},
+        el('td', {}, el('div', { className: 'short' },
+          el('a', { href: c.shortUrl, target: '_blank', rel: 'noopener', textContent: c.shortUrl.replace(/^https?:\/\//, '') }), copyButton(c.shortUrl))),
+        el('td', { colSpan: 3 }, el('div', { textContent: `${c.project}${c.code ? ` · ${c.code}` : ''}` }), el('div', { className: 'to', textContent: c.target, title: c.target })))))),
+  );
+  loadLinks();
+});
 
 let linkStatsSlug = null;
 async function loadLinkStats() {
@@ -951,35 +1094,6 @@ async function loadLinkStats() {
 }
 $('#linkStatsDays').addEventListener('change', () => loadLinkStats());
 $('#linkStatsClose').addEventListener('click', () => { $('#linkStats').hidden = true; linkStatsSlug = null; });
-
-function resetLinkForm() {
-  linkForm.reset();
-  linkForm.elements.slug.readOnly = false;
-  $('#linkSave').textContent = 'Создать';
-}
-$('#linkReset').addEventListener('click', () => { resetLinkForm(); $('#linkStatus').textContent = ''; });
-
-linkForm.addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  const f = linkForm.elements;
-  const status = $('#linkStatus');
-  status.style.color = '';
-  status.textContent = 'Сохраняю…';
-  const r = await fetch(`/api/links/${encodeURIComponent(f.slug.value.trim())}`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: f.title.value, project: f.project.value, code: f.code.value, url: f.url.value }),
-  });
-  const body = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
-  if (!r.ok) {
-    status.style.color = 'var(--err)';
-    status.textContent = (body.errors || [`Ошибка ${r.status}`]).join('\n');
-    return;
-  }
-  status.style.color = 'var(--ok)';
-  status.textContent = `Готово: ${body.shortUrl || body.slug} → ${body.target}`;
-  resetLinkForm();
-  loadLinks();
-});
 
 // ---------- segments ----------
 

@@ -74,10 +74,20 @@ function validateLink(input, slug, projects = {}) {
   if (url === null) errors.push('Своя ссылка должна начинаться с http:// или https://');
   const template = projects[project]?.template;
   if (project && !template) errors.push(`Проект «${project}» не найден в справочнике`);
-  const target = url || (template ? buildUrl(template, code, {}) : '');
+  const utm = {};
+  for (const [field, key, max] of [['utmSource', 'utm_source', 60], ['utmMedium', 'utm_medium', 60], ['utmCampaign', 'utm_campaign', 100]]) {
+    const v = typeof o[field] === 'string' ? o[field].trim() : '';
+    if (v.length > max) errors.push(`${key}: до ${max} символов`);
+    utm[key] = v.slice(0, max);
+  }
+  // UTM go on the own URL too; utm_content is the promo code (buildUrl skips it when there is none)
+  const target = url ? buildUrl(url, '', utm) : template ? buildUrl(template, code, utm) : '';
   if (!project && !url && url !== null) errors.push('Выберите проект или укажите свою ссылку');
   const title = typeof o.title === 'string' ? o.title.trim().slice(0, 100) : '';
-  return { link: { slug, title, project, code, url: url || '', target }, errors };
+  return {
+    link: { slug, title, project, code, url: url || '', utmSource: utm.utm_source, utmMedium: utm.utm_medium, utmCampaign: utm.utm_campaign, target },
+    errors,
+  };
 }
 
 function validateCampaign(input, slug, projects = {}) {

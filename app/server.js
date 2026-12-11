@@ -338,6 +338,23 @@ async function saveLink(slug, body) {
   return [200, link];
 }
 
+// One link per picked project, random addresses, shared title and UTM; each project brings its own promo code.
+async function createLinksForProjects(body) {
+  const rows = (Array.isArray(body.projects) ? body.projects : []).filter((r) => projects[r?.id]);
+  if (!rows.length) return [422, { errors: ['Выберите хотя бы один проект'] }];
+  if (rows.length > 200) return [422, { errors: ['Не больше 200 проектов за раз'] }];
+  const created = [];
+  const failed = [];
+  for (const r of rows) {
+    const name = projects[r.id].name;
+    const title = body.title ? `${name} — ${body.title}` : name;
+    const [status, out] = await saveLink('', { ...body, title, project: r.id, code: r.code, url: '' });
+    if (status === 200) created.push({ project: name, code: out.code, shortUrl: out.shortUrl || out.slug, target: out.target });
+    else failed.push(`${name}: ${out.errors.join('; ')}`);
+  }
+  return [200, { created, failed }];
+}
+
 // Copies a campaign into the languages it does not have yet; every copy gets its own short links.
 async function createLanguageCopies(slug, langs) {
   const src = campaigns[slug];
@@ -749,6 +766,10 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/links' && req.method === 'GET') {
         const counts = visitCounts();
         return send(res, 200, Object.values(links).map((l) => ({ ...l, visits: counts.get(l.slug) ?? null })));
+      }
+      if (pathname === '/api/links/bulk' && req.method === 'POST') {
+        const [status, body] = await createLinksForProjects(await readJson(req, 100_000));
+        return send(res, status, body);
       }
       m = pathname.match(/^\/api\/links\/([^/]*)$/); // empty slug on PUT = generate one
       if (m && req.method === 'PUT') {

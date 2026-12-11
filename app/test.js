@@ -341,4 +341,9 @@ test('links: project template + optional code, or an own URL', () => {
   assert.strictEqual(validateLink({}, 'empty').errors.length, 1);
   assert.strictEqual(validateLink({ url: 'javascript:x', code: 'bad code' }, 'admin').errors.length, 3);
   assert.ok(validateLink({ project: 'nope' }, 'ok-slug', projects).errors[0].includes('не найден'));
+  const utm = { utmSource: 'tm', utmMedium: 'sms', utmCampaign: 'freespins' };
+  assert.strictEqual(validateLink({ project: 'rox', code: 'GIFT11', ...utm }, 'u1', projects).link.target,
+    'https://rox.example/?promo=GIFT11&utm_source=tm&utm_medium=sms&utm_campaign=freespins&utm_content=gift11');
+  assert.strictEqual(validateLink({ url: 'https://x.example/a?z=1', ...utm }, 'u2').link.target,
+    'https://x.example/a?z=1&utm_source=tm&utm_medium=sms&utm_campaign=freespins');
 });

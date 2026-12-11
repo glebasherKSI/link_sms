@@ -147,6 +147,22 @@
   #errors:empty { display: none; }
 
   .seg-pick { display: grid; grid-template-columns: minmax(280px, 2fr) 1fr; gap: 14px; align-items: start; }
+  table.links { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  table.links th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 0 10px 8px; border-bottom: 1px solid var(--line); }
+  table.links td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13px; }
+  table.links :is(th, td):nth-child(1) { width: 270px; }
+  table.links :is(th, td):nth-child(3) { width: 90px; text-align: right; font-variant-numeric: tabular-nums; }
+  table.links :is(th, td):nth-child(4) { width: 290px; text-align: right; }
+  table.links .short { display: flex; gap: 8px; align-items: center; }
+  table.links .short a { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table.links .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  table.links .to { color: var(--muted); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Consolas, monospace; }
+  .lb-list { max-height: 360px; overflow: auto; border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px; background: #fff; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 12px; }
+  .lb-list label { flex-direction: row; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--ink); }
+  .lb-list label:hover { background: #f5f6f8; }
+  .lb-list label > input[type=checkbox] { width: 15px; height: 15px; flex: none; }
+  .lb-list label > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lb-list label > input:not([type]) { width: 130px; flex: none; height: 30px; font-size: 13px; }
   .seg-list { max-height: 240px; overflow: auto; border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px; background: #fff; }
   .seg-list label { flex-direction: row; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--ink); cursor: pointer; }
   .seg-list label:hover { background: #f5f6f8; }
@@ -327,29 +343,80 @@
           <div><h1>Ссылки</h1>
             <div class="sub">Короткая ссылка без лендинга: переход сразу на сайт проекта. Работает через наш Shlink, переходы считаются так же, как у кампаний.</div>
           </div>
-        </div>
-        <form class="card" id="linkForm">
-          <div class="grid">
-            <label>Адрес<input name="slug" placeholder="пусто — сгенерируется сам" pattern="[a-z0-9][a-z0-9\-]{1,39}"></label>
-            <label>Название<input name="title" maxlength="100" placeholder="Rox — 50 FS в Telegram"></label>
-            <label>Проект<select name="project"><option value="">— своя ссылка —</option></select></label>
-            <label>Промокод<input name="code" placeholder="FS50 (необязательно)"></label>
-            <label>Своя ссылка<input name="url" type="url" placeholder="https://… (вместо проекта)"></label>
+          <div class="head-actions">
+            <button class="btn primary" type="button" id="linkNew">+ Ссылка</button>
+            <button class="btn" type="button" id="linkBulkOpen">+ Ссылки для проектов</button>
           </div>
+        </div>
+
+        <form class="card" id="linkForm" hidden>
+          <h2 id="linkFormTitle">Новая ссылка</h2>
+          <div class="grid">
+            <label>Проект<select name="project"><option value="">— своя ссылка —</option></select></label>
+            <label>Промокод<input name="code" placeholder="GIFT11"></label>
+            <label>Название<input name="title" maxlength="100" placeholder="Фриспины в Telegram"></label>
+          </div>
+          <div class="grid" style="margin-top:14px">
+            <label>utm_source<input name="utmSource" maxlength="60" placeholder="tm"></label>
+            <label>utm_medium<input name="utmMedium" maxlength="60" placeholder="sms"></label>
+            <label>utm_campaign<input name="utmCampaign" maxlength="100" placeholder="freespins"></label>
+          </div>
+          <p class="hint" style="margin-top:8px"><code>utm_content</code> подставится сам — промокод строчными.</p>
+          <details style="margin-top:12px">
+            <summary class="hint">Свой адрес или своя ссылка вместо проекта</summary>
+            <div class="grid" style="margin-top:10px">
+              <label>Адрес<input name="slug" placeholder="пусто — 6 случайных символов" pattern="[a-z0-9][a-z0-9\-]{1,39}"></label>
+              <label>Своя ссылка<input name="url" type="url" placeholder="https://… (вместо проекта)"></label>
+            </div>
+          </details>
           <div style="display:flex;gap:8px;margin-top:14px">
             <button class="btn primary" type="submit" id="linkSave">Создать</button>
-            <button class="btn ghost" type="button" id="linkReset">Очистить</button>
+            <button class="btn ghost" type="button" id="linkCancel">Закрыть</button>
           </div>
-          <p class="hint" style="margin-top:10px">Адрес после создания не меняется. Удаление убирает ссылку из списка, но в Shlink она остаётся и продолжает вести на сайт.</p>
           <div id="linkStatus" role="status" style="white-space:pre-line;margin-top:8px"></div>
         </form>
-        <div class="card">
-          <div class="table-scroll">
-            <table class="segments">
-              <thead><tr><th>Короткая ссылка</th><th>Название</th><th>Переходы</th><th>Куда ведёт</th><th></th></tr></thead>
-              <tbody id="linkRows"></tbody>
-            </table>
+
+        <section class="card" id="linkBulk" hidden>
+          <h2>Ссылки для проектов <small>по ссылке на каждый отмеченный проект, адреса — случайные</small></h2>
+          <div class="grid">
+            <label>Название<input id="lbTitle" maxlength="80" placeholder="Фриспины в Telegram"></label>
+            <label>utm_source<input id="lbSource" maxlength="60" placeholder="tm"></label>
+            <label>utm_medium<input id="lbMedium" maxlength="60" placeholder="sms"></label>
+            <label>utm_campaign<input id="lbCampaign" maxlength="100" placeholder="freespins"></label>
           </div>
+          <p class="hint" style="margin-top:8px">Название ссылки получится «Проект — Название». <code>utm_content</code> — промокод строчными.</p>
+          <label style="margin-top:14px">Вставить из таблицы: два столбца — проект и промокод
+            <textarea id="lbPaste" rows="3" placeholder="1go&#9;LM10P100&#10;Beef&#9;LG94H100&#10;…" style="height:auto;padding:8px 10px;font-family:ui-monospace,Consolas,monospace;font-size:12px"></textarea>
+          </label>
+          <p class="hint" id="lbPasteNote" role="status" style="margin-top:6px"></p>
+          <div class="versions" style="margin:14px 0 8px">
+            <input id="lbSearch" type="search" placeholder="Поиск проекта" style="max-width:220px">
+            <button class="btn sm" type="button" id="lbAll">Отметить все</button>
+            <button class="btn ghost sm" type="button" id="lbNone">Снять все</button>
+            <span style="margin-left:auto;display:flex;gap:8px;align-items:center">
+              <input id="lbCode" placeholder="Промокод для всех" style="max-width:180px">
+              <button class="btn sm" type="button" id="lbFill">Подставить отмеченным</button>
+            </span>
+          </div>
+          <div id="lbProjects" class="lb-list"></div>
+          <div style="display:flex;gap:8px;margin-top:14px;align-items:center">
+            <button class="btn primary" type="button" id="lbCreate">Создать</button>
+            <button class="btn ghost" type="button" id="lbClose">Закрыть</button>
+            <span class="hint" id="lbCount"></span>
+          </div>
+          <div id="lbResult" style="margin-top:14px"></div>
+        </section>
+
+        <div class="card">
+          <div class="versions" style="margin-bottom:10px">
+            <input id="linkSearch" type="search" placeholder="Поиск: название, проект, промокод, адрес" style="max-width:360px">
+            <span class="hint" id="linkTotal"></span>
+          </div>
+          <table class="links">
+            <thead><tr><th>Короткая ссылка</th><th>Название и куда ведёт</th><th>Переходы</th><th></th></tr></thead>
+            <tbody id="linkRows"></tbody>
+          </table>
+          <p class="hint" style="margin-top:10px">Адрес после создания не меняется. Удаление убирает ссылку из списка, но в Shlink она остаётся и продолжает вести на сайт.</p>
         </div>
         <section id="linkStats" hidden>
           <div class="stats-toolbar">
