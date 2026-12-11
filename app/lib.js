@@ -589,6 +589,34 @@ function aggregateVisits({ landing, bonuses, days, now = new Date() }) {
   };
 }
 
+// Every visit to any short URL since a date, grouped by address: one paged call instead of one per link.
+// null when a visit has no visitedUrl (Shlink before 4.x did not store it), so the caller reads per link.
+// shortcut: reads at most 20 pages x 5000 visits; aggregate in the DB when traffic gets larger
+async function fetchAllVisits(cfg, since) {
+  const bySlug = {};
+  for (let page = 1; page <= 20; page++) {
+    const q = new URLSearchParams({ startDate: since.toISOString(), itemsPerPage: '5000', page: String(page) });
+    const r = await fetch(`${cfg.base}/rest/v3/visits/non-orphan?${q}`, { headers: { 'X-Api-Key': cfg.apiKey, Accept: 'application/json' } });
+    if (!r.ok) throw new Error(`Shlink ${r.status}`);
+    const { visits } = await r.json();
+    for (const v of visits.data) {
+      const slug = slugOfVisit(v);
+      if (slug == null) return null;
+      (bySlug[slug] ||= []).push(v);
+    }
+    if (page >= (visits.pagination?.pagesCount || 1)) break;
+  }
+  return bySlug;
+}
+
+function slugOfVisit(v) {
+  try {
+    return decodeURIComponent(new URL(v.visitedUrl).pathname.slice(1));
+  } catch {
+    return null;
+  }
+}
+
 // shortcut: reads at most 20 pages x 5000 visits per link; aggregate in the DB when campaigns get larger
 async function fetchVisits(cfg, slug, since) {
   const out = [];
@@ -650,4 +678,4 @@ async function allVisitCounts(cfg) {
   return counts;
 }
 
-module.exports = { validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { fetchAllVisits, slugOfVisit, validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

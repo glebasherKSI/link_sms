@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
-  validateLink, validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
+  slugOfVisit, validateLink, validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
   phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   encodeDataset, describeColumns, matchRows, cell, projectCountryPairs, pickVersion, validateTemplate, themeOf,
 } = require('./lib');
@@ -329,6 +329,13 @@ test('rejects unsafe or broken input', () => {
   }
   assert.ok(validateCampaign(ok(), 'Bad Slug').errors.length);
   assert.ok(validateCampaign(ok(), 'admin').errors.some((e) => e.includes('зарезервирован')));
+});
+
+test('analytics: a visit belongs to the address in its visitedUrl', () => {
+  assert.strictEqual(slugOfVisit({ visitedUrl: 'http://gotzy.link/tji6ly' }), 'tji6ly');
+  assert.strictEqual(slugOfVisit({ visitedUrl: 'https://gotzy.link/rox-fs50?r=1&c=2' }), 'rox-fs50');
+  assert.strictEqual(slugOfVisit({ visitedUrl: null }), null);
+  assert.strictEqual(slugOfVisit({}), null);
 });
 
 test('links: project template + optional code, or an own URL', () => {

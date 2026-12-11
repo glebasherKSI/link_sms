@@ -1098,18 +1098,17 @@ async function loadLinkStats() {
 $('#linkStatsDays').addEventListener('change', () => loadLinkStats());
 $('#linkStatsClose').addEventListener('click', () => { $('#linkStats').hidden = true; linkStatsSlug = null; });
 
-// ---------- analytics: one report over many short links, printable to PDF ----------
+// ---------- analytics: links or campaigns, one report, printable to PDF ----------
 
+let anSource = 'links'; // links | campaigns: different reports, campaigns have a funnel
 let anMode = 'all';
 let anLast = null; // last built report, so "PDF" prints what is on screen
 
-// plain links and (optionally) campaign landings, as one list of addresses
 function anItems() {
-  const own = links.map((l) => ({ slug: l.slug, title: l.title || l.slug, project: l.project, code: l.code, kind: 'ссылка', short: l.shortUrl || l.slug }));
-  const camp = $('#anCampaigns').checked
-    ? campaigns.map((c) => ({ slug: c.slug, title: `${c.title || c.slug}${c.lang ? ` · ${c.lang.toUpperCase()}` : ''}`, project: c.project, code: '', kind: 'кампания', short: c.shortUrl || c.slug }))
-    : [];
-  return [...own, ...camp];
+  if (anSource === 'campaigns') {
+    return campaigns.map((c) => ({ slug: c.slug, title: `${c.title || c.slug}${c.lang ? ` · ${c.lang.toUpperCase()}` : ''}`, project: c.project, code: '', short: c.shortUrl || c.slug }));
+  }
+  return links.map((l) => ({ slug: l.slug, title: l.title || l.slug, project: l.project, code: l.code, short: l.shortUrl || l.slug }));
 }
 
 function anPicked() {
@@ -1125,14 +1124,15 @@ function anPicked() {
   return items;
 }
 
+const anNoun = () => (anSource === 'campaigns' ? 'кампании' : 'ссылки');
 function anFilterText() {
-  if (anMode === 'projects') return `проекты: ${$$('#anProjects input:checked').map((i) => projectName(i.value)).join(', ') || '—'}`;
-  if (anMode === 'links') return 'выбранные ссылки';
-  return $('#anCampaigns').checked ? 'все ссылки и кампании' : 'все ссылки';
+  if (anMode === 'projects') return `${anNoun()} проектов: ${$$('#anProjects input:checked').map((i) => projectName(i.value)).join(', ') || '—'}`;
+  if (anMode === 'links') return `выбранные ${anNoun()}`;
+  return `все ${anNoun()}`;
 }
 
 function anUpdatePicked() {
-  $('#anPicked').textContent = `В отчёт попадёт адресов: ${anPicked().length}`;
+  $('#anPicked').textContent = `В отчёт попадёт ${anSource === 'campaigns' ? 'кампаний (с языками)' : 'ссылок'}: ${anPicked().length}`;
 }
 
 function anRenderLinks() {
@@ -1142,10 +1142,10 @@ function anRenderLinks() {
   $('#anLinks').replaceChildren(...(rows.length ? rows.map((i) => {
     const box = el('input', { type: 'checkbox', value: i.slug, checked: keep.has(i.slug) });
     box.addEventListener('change', anUpdatePicked);
-    return el('label', {}, box, el('span', { textContent: i.title }), el('span', { className: 'tag', textContent: i.kind }),
-      el('span', { className: 'n', textContent: [i.project && projectName(i.project), i.slug].filter(Boolean).join(' · ') }));
+    return el('label', {}, box, el('span', { textContent: i.title }),
+      el('span', { className: 'n', textContent: [i.project && projectName(i.project), i.code, i.slug].filter(Boolean).join(' · ') }));
   }) : [el('div', { className: 'none hint', textContent: 'Ничего не найдено' })]));
-  // checked links hidden by the search stay picked
+  // checked ones hidden by the search stay picked
   for (const s of keep) if (!rows.some((r) => r.slug === s)) $('#anLinks').append(el('input', { type: 'checkbox', value: s, checked: true, hidden: true }));
   anUpdatePicked();
 }
@@ -1161,75 +1161,110 @@ async function openAnalytics() {
   anRenderLinks();
 }
 
+const anPress = (group, attr, value) => $$(`${group} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[attr] === value)));
 function anSetMode(mode) {
   anMode = mode;
-  $$('#anFilters .seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.an === mode)));
+  anPress('#anMode', 'an', mode);
   $('#anProjectsBox').hidden = mode !== 'projects';
   $('#anLinksBox').hidden = mode !== 'links';
   anUpdatePicked();
 }
-$$('#anFilters .seg button').forEach((b) => b.addEventListener('click', () => anSetMode(b.dataset.an)));
-$('#anCampaigns').addEventListener('change', anRenderLinks);
+function anSetSource(src) {
+  anSource = src;
+  anPress('#anSource', 'src', src);
+  $('#anLinks').replaceChildren(); // picked links and picked campaigns are different lists
+  anRenderLinks();
+  anLast = null;
+  $('#anReport').replaceChildren();
+}
+$$('#anMode button').forEach((b) => b.addEventListener('click', () => anSetMode(b.dataset.an)));
+$$('#anSource button').forEach((b) => b.addEventListener('click', () => anSetSource(b.dataset.src)));
 $('#anLinkSearch').addEventListener('input', anRenderLinks);
 $('#anProjAll').addEventListener('click', () => { $$('#anProjects input').forEach((i) => { i.checked = true; }); anUpdatePicked(); });
 $('#anProjNone').addEventListener('click', () => { $$('#anProjects input').forEach((i) => { i.checked = false; }); anUpdatePicked(); });
 $('#anLinkAll').addEventListener('click', () => { $$('#anLinks label input').forEach((i) => { i.checked = true; }); anUpdatePicked(); });
 $('#anLinkNone').addEventListener('click', () => { $$('#anLinks input').forEach((i) => { i.checked = false; }); anRenderLinks(); });
 
+// columns from numFrom on hold numbers: right-aligned
+function anTable(heads, rows, numFrom) {
+  const num = (i) => (i >= numFrom ? { className: 'num' } : {});
+  return el('table', { className: 'an' },
+    el('thead', {}, el('tr', {}, ...heads.map((h, i) => el('th', { ...num(i), textContent: h })))),
+    el('tbody', {}, ...rows.map((cells) => el('tr', {}, ...cells.map((c, i) => el('td', num(i), ...[].concat(c)))))));
+}
+
 async function anBuild() {
   const items = anPicked();
   const out = $('#anReport');
-  if (!items.length) { anLast = null; return out.replaceChildren(el('div', { className: 'errors-box', textContent: 'Нечего показать: выберите проекты или ссылки' })); }
+  const camp = anSource === 'campaigns';
+  if (!items.length) { anLast = null; return out.replaceChildren(el('div', { className: 'errors-box', textContent: `Нечего показать: выберите ${anNoun()} или проекты` })); }
   const days = Number($('#anDays').value);
-  out.replaceChildren(el('div', { className: 'muted-box', textContent: `Собираю переходы по ${items.length} адресам из Shlink…` }));
+  out.replaceChildren(el('div', { className: 'muted-box', textContent: `Собираю переходы из Shlink (${items.length})…` }));
   $('#anShow').disabled = true;
   const r = await fetch(`/api/analytics?days=${days}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slugs: items.map((i) => i.slug) }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: anSource, slugs: items.map((i) => i.slug) }),
   });
   $('#anShow').disabled = false;
   const s = await r.json().catch(() => ({ errors: [`Ошибка ${r.status}`] }));
   if (!r.ok) { anLast = null; return out.replaceChildren(el('div', { className: 'errors-box', textContent: (s.errors || []).join('\n') })); }
   anLast = s;
 
-  const rows = items.map((i) => ({ ...i, count: s.bySlug[i.slug] || 0 })).sort((a, b) => b.count - a.count);
   const total = s.totals.landing;
+  const rows = items.map((i) => {
+    const v = s.bySlug[i.slug];
+    return camp ? { ...i, count: v?.landing || 0, bonus: v?.bonus || 0 } : { ...i, count: v || 0 };
+  }).sort((a, b) => b.count - a.count || (b.bonus || 0) - (a.bonus || 0));
   const byProject = {};
   for (const i of rows) {
     const name = i.project ? projectName(i.project) : 'Без проекта';
     byProject[name] = (byProject[name] || 0) + i.count;
   }
   const projectRows = Object.entries(byProject).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  const countries = s.countries.map((c) => ({ ...c, name: c.code ? regionName.of(c.code) : c.name }));
   const day = (d) => new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const top = s.countries[0];
-  const active = rows.filter((i) => i.count).length;
+  const top = countries[0];
+  const topKpi = kpi('Главная страна', top ? top.name : '—', top ? `${fmt(top.count)} · ${pct(total ? top.count / total : null)}` : 'пока никого');
+  const shortCell = (i) => [i.title, el('small', { textContent: String(i.short).replace(/^https?:\/\//, '') })];
+
+  const kpis = camp
+    ? [kpi('Переходы на лендинг', fmt(total), 'люди, боты отсеяны'),
+      kpi('Забрали бонус', fmt(s.totals.bonus), 'перешли на проект'),
+      kpi('Конверсия', pct(s.totals.conversion), 'забрали / открыли лендинг'),
+      topKpi]
+    : [kpi('Переходы', fmt(total), 'люди, боты отсеяны'),
+      kpi('Ссылок с переходами', `${fmt(rows.filter((i) => i.count).length)} из ${fmt(rows.length)}`, 'за период'),
+      topKpi,
+      kpi('Боты', fmt(s.totals.bots), 'отсеяны, в цифры не входят')];
+  const chart = camp
+    ? lineChart(s.daily, [['landing', 'var(--s1)', 'Переходы на лендинг'], ['bonus', 'var(--s2)', 'Забрали бонус']], out)
+    : lineChart(s.daily, [['landing', 'var(--s1)', 'Переходы']], out);
+  const table = camp
+    ? anTable(['Кампания', 'Проект', 'Переходы', 'Забрали', 'Конверсия'], rows.map((i) => [
+      shortCell(i), i.project ? projectName(i.project) : '—', fmt(i.count), fmt(i.bonus), pct(i.count ? i.bonus / i.count : null)]), 2)
+    : anTable(['Ссылка', 'Проект', 'Промокод', 'Переходы', 'Доля'], rows.map((i) => [
+      shortCell(i), i.project ? projectName(i.project) : '—', i.code || '—', fmt(i.count), pct(total ? i.count / total : null)]), 3);
 
   out.replaceChildren(
     el('div', { className: 'an-head' },
-      el('div', {}, el('h2', { textContent: 'Отчёт по переходам' }),
+      el('div', {}, el('h2', { textContent: camp ? 'Отчёт по кампаниям' : 'Отчёт по ссылкам' }),
         el('div', { className: 'hint', style: 'text-align:left', textContent: `gotzy.link · ${anFilterText()}` })),
       el('div', { className: 'hint' },
         el('div', { textContent: `${day(s.from)} — ${day(s.daily[s.daily.length - 1].date)}` }),
         el('div', { textContent: `Сформирован ${new Date().toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}` }))),
-    el('div', { className: 'kpis' },
-      kpi('Переходы', fmt(total), 'люди, боты отсеяны'),
-      kpi('Ссылок с переходами', `${fmt(active)} из ${fmt(rows.length)}`, 'за период'),
-      kpi('Главная страна', top ? (top.code ? regionName.of(top.code) : top.name) : '—', top ? `${fmt(top.count)} · ${pct(total ? top.count / total : null)}` : 'пока никого'),
-      kpi('Боты', fmt(s.totals.bots), 'отсеяны, в цифры не входят')),
-    el('section', { className: 'card' }, el('h3', { textContent: 'По дням' }), lineChart(s.daily, [['landing', 'var(--s1)', 'Переходы']], out)),
+    el('div', { className: 'kpis' }, ...kpis),
+    el('section', { className: 'card' }, el('h3', { textContent: 'По дням' }),
+      camp ? el('div', { className: 'legend' },
+        el('span', {}, el('i', { style: 'background:var(--s1)' }), 'Переходы на лендинг'),
+        el('span', {}, el('i', { style: 'background:var(--s2)' }), 'Забрали бонус')) : null,
+      chart),
     el('div', { className: 'cols' },
-      barCard('Проекты', projectRows, total),
-      barCard('Страны', s.countries.map((c) => ({ ...c, name: c.code ? regionName.of(c.code) : c.name })), total),
+      barCard(camp ? 'Проекты (переходы)' : 'Проекты', projectRows, total),
+      barCard('Страны', countries, total),
       barCard('Устройства (ОС)', s.os, total)),
+    camp ? el('div', { className: 'cols', style: 'margin-top:16px' }, barCard('Призы: что забирают', s.bonuses, s.totals.bonus)) : '',
     el('section', { className: 'card', style: 'margin-top:16px' },
-      el('h3', { textContent: `Ссылки (${rows.length})` }),
-      el('table', { className: 'an' },
-        el('thead', {}, el('tr', {}, ...['Ссылка', 'Проект', 'Тип', 'Переходы', 'Доля'].map((h) => el('th', { textContent: h })))),
-        el('tbody', {}, ...rows.map((i) => el('tr', {},
-          el('td', {}, i.title, el('small', { textContent: String(i.short).replace(/^https?:\/\//, '') })),
-          el('td', { textContent: [i.project ? projectName(i.project) : '—', i.code].filter(Boolean).join(' · ') }),
-          el('td', { textContent: i.kind }),
-          el('td', { textContent: fmt(i.count) }),
-          el('td', { textContent: pct(total ? i.count / total : null) })))))),
+      el('h3', { textContent: `${camp ? 'Кампании' : 'Ссылки'} (${rows.length})` }), table),
   );
 }
 $('#anShow').addEventListener('click', anBuild);
@@ -1240,7 +1275,7 @@ $('#anPdf').addEventListener('click', async () => {
   if (!anLast) await anBuild();
   if (!anLast) return;
   const title = document.title;
-  document.title = `Аналитика gotzy.link ${new Date().toISOString().slice(0, 10)}`;
+  document.title = `${anSource === 'campaigns' ? 'Кампании' : 'Ссылки'} gotzy.link ${new Date().toISOString().slice(0, 10)}`;
   window.print();
   document.title = title;
 });

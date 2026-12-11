@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {
   COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
-  validateLink, allVisitCounts, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
+  fetchAllVisits, validateLink, allVisitCounts, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 const { openDraws } = require('./draws');
 
@@ -455,22 +455,42 @@ async function saveProject(id, body) {
   return [failed.length ? 207 : 200, { project, resynced, failed }];
 }
 
-// Summary over any set of short addresses (plain links and campaign landings): one report for the Analytics tab.
-// Shlink answers per address, so they are read 8 at a time.
+// Report for the Analytics tab: plain links (visits) or campaigns (landing visits -> bonus picks).
+// All visits come in one call; an old Shlink without visitedUrl is read per address, 8 at a time.
 async function analytics(body, period) {
-  const known = (s) => links[s] || campaigns[s];
-  const slugs = [...new Set(Array.isArray(body.slugs) ? body.slugs : [])].filter((s) => typeof s === 'string' && known(s));
-  if (!slugs.length) return [422, { errors: ['Нет ссылок для отчёта: выберите ссылки или проекты'] }];
-  if (slugs.length > 1000) return [422, { errors: ['Не больше 1000 ссылок в одном отчёте'] }];
-  const visitsOf = {};
-  for (let i = 0; i < slugs.length; i += 8) {
-    const part = slugs.slice(i, i + 8);
+  const isCampaigns = body.kind === 'campaigns';
+  const pool = isCampaigns ? campaigns : links;
+  const slugs = [...new Set(Array.isArray(body.slugs) ? body.slugs : [])].filter((s) => typeof s === 'string' && pool[s]);
+  if (!slugs.length) return [422, { errors: [`Нет ${isCampaigns ? 'кампаний' : 'ссылок'} для отчёта: выберите их или проекты`] }];
+  if (slugs.length > 1000) return [422, { errors: ['Не больше 1000 адресов в одном отчёте'] }];
+  const bonusAddr = (c) => c.bonuses.map((b) => ({ ...b, addr: bonusSlug(c.slug, b.code) }));
+  const addrs = isCampaigns ? slugs.flatMap((s) => [s, ...bonusAddr(campaigns[s]).map((b) => b.addr)]) : slugs;
+
+  const grouped = await fetchAllVisits(shlink, period.since);
+  const visitsOf = grouped ? Object.fromEntries(addrs.map((s) => [s, grouped[s] || []])) : {};
+  for (let i = 0; !grouped && i < addrs.length; i += 8) {
+    const part = addrs.slice(i, i + 8);
     const got = await Promise.all(part.map((s) => fetchVisits(shlink, s, period.since)));
     part.forEach((s, j) => { visitsOf[s] = got[j]; });
   }
-  const all = slugs.flatMap((s) => visitsOf[s]);
-  const bySlug = Object.fromEntries(slugs.map((s) => [s, visitsOf[s].filter((v) => !v.potentialBot).length]));
-  return [200, { ...aggregateVisits({ landing: all, bonuses: [], days: period.days }), bySlug, from: period.since.toISOString() }];
+  const people = (list) => list.filter((v) => !v.potentialBot).length;
+  const landing = slugs.flatMap((s) => visitsOf[s]);
+
+  if (!isCampaigns) {
+    const bySlug = Object.fromEntries(slugs.map((s) => [s, people(visitsOf[s])]));
+    return [200, { ...aggregateVisits({ landing, bonuses: [], days: period.days }), bySlug, from: period.since.toISOString() }];
+  }
+  // the same prize in several campaigns is one row: grouped by its name
+  const prizes = {};
+  for (const s of slugs) for (const b of bonusAddr(campaigns[s])) {
+    const p = (prizes[b.label] ||= { label: b.label, code: b.code, visits: [] });
+    p.visits.push(...visitsOf[b.addr]);
+  }
+  const bySlug = Object.fromEntries(slugs.map((s) => [s, {
+    landing: people(visitsOf[s]),
+    bonus: bonusAddr(campaigns[s]).reduce((n, b) => n + people(visitsOf[b.addr]), 0),
+  }]));
+  return [200, { ...aggregateVisits({ landing, bonuses: Object.values(prizes), days: period.days }), bySlug, from: period.since.toISOString() }];
 }
 
 // ?days=7|30|90 (default 30) -> start of the first day, UTC
