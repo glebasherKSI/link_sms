@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {
-  serviceAllowed, grafikaLinkOf, COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
+  countryCounts, serviceAllowed, grafikaLinkOf, COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   fetchAllVisits, validateLink, allVisitCounts, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 const { openDraws } = require('./draws');
@@ -484,7 +484,8 @@ async function analytics(body, period) {
 
   if (!isCampaigns) {
     const bySlug = Object.fromEntries(slugs.map((s) => [s, people(visitsOf[s])]));
-    return [200, { ...aggregateVisits({ landing, bonuses: [], days: period.days }), bySlug, from: period.since.toISOString() }];
+    const countriesBySlug = Object.fromEntries(slugs.map((s) => [s, countryCounts(visitsOf[s])]));
+    return [200, { ...aggregateVisits({ landing, bonuses: [], days: period.days }), bySlug, countriesBySlug, from: period.since.toISOString() }];
   }
   // the same prize in several campaigns is one row: grouped by its name
   const prizes = {};

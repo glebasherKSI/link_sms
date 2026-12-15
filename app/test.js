@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
-  serviceAllowed, grafikaLinkOf, slugOfVisit, validateLink, validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
+  countryCounts, serviceAllowed, grafikaLinkOf, slugOfVisit, validateLink, validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
   phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   encodeDataset, describeColumns, matchRows, cell, projectCountryPairs, pickVersion, validateTemplate, themeOf,
 } = require('./lib');
@@ -215,6 +215,11 @@ test('analytics: bots excluded, daily buckets, conversion, breakdowns', () => {
   assert.deepStrictEqual(s.os, [{ name: 'Android', count: 2 }, { name: 'iOS', count: 1 }]);
   assert.deepStrictEqual(s.bonuses.map((b) => [b.code, b.count]), [['A', 1], ['B', 0]]);
   assert.strictEqual(osOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'Windows');
+});
+
+test('analytics: people by country code per link, unknown as empty key', () => {
+  const v = (code, bot = false) => ({ potentialBot: bot, visitLocation: code ? { countryCode: code } : null });
+  assert.deepStrictEqual(countryCounts([v('DE'), v('DE'), v('AT'), v(null), v('DE', true), v('Unknown')]), { DE: 2, AT: 1, '': 2 });
 });
 
 const UTM = { utm_source: 'tm', utm_medium: 'sms', utm_campaign: 'freespins' };

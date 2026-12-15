@@ -560,6 +560,17 @@ const countBy = (items, key) => {
   return [...m].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
 };
 
+// People's visits by ISO country code ({DE: 12}); '' = country unknown (no geo database or private IP).
+function countryCounts(visits) {
+  const out = {};
+  for (const v of visits) {
+    if (v.potentialBot) continue;
+    const code = /^[A-Z]{2}$/.test(v.visitLocation?.countryCode || '') ? v.visitLocation.countryCode : '';
+    out[code] = (out[code] || 0) + 1;
+  }
+  return out;
+}
+
 // Shlink visits of the campaign link (landing) and of each bonus link -> numbers for the admin dashboard.
 function aggregateVisits({ landing, bonuses, days, now = new Date() }) {
   const human = (v) => !v.potentialBot;
@@ -701,4 +712,4 @@ function serviceAllowed(method, pathname, header, token) {
 const grafikaLinkOf = (links, grafikaId, project) =>
   grafikaId ? Object.values(links).find((l) => l.grafikaId === grafikaId && l.project === project) : undefined;
 
-module.exports = { serviceAllowed, grafikaLinkOf, fetchAllVisits, slugOfVisit, validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { countryCounts, serviceAllowed, grafikaLinkOf, fetchAllVisits, slugOfVisit, validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
