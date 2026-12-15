@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
-  slugOfVisit, validateLink, validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
+  serviceAllowed, grafikaLinkOf, slugOfVisit, validateLink, validateCampaign, validateProject, buildUrl, aggregateVisits, osOf, bonusSlug, languageCopy, drawPrize,
   phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   encodeDataset, describeColumns, matchRows, cell, projectCountryPairs, pickVersion, validateTemplate, themeOf,
 } = require('./lib');
@@ -356,4 +356,23 @@ test('links: project template + optional code, or an own URL', () => {
   assert.strictEqual(validateLink({ project: 'rox', code: 'GIFT11', utmContent: '' }, 'u4', projects).link.target, 'https://rox.example/?promo=GIFT11');
   assert.strictEqual(validateLink({ url: 'https://x.example/a?z=1', ...utm }, 'u2').link.target,
     'https://x.example/a?z=1&utm_source=tm&utm_medium=sms&utm_campaign=freespins');
+});
+
+test('service token: only listed methods, only a long enough token, constant-time compare', () => {
+  const token = 'g'.repeat(32);
+  const ok = `Bearer ${token}`;
+  assert.strictEqual(serviceAllowed('POST', '/api/links/bulk', ok, token), true);
+  assert.strictEqual(serviceAllowed('GET', '/api/links', ok, token), true);
+  assert.strictEqual(serviceAllowed('DELETE', '/api/links/abc', ok, token), false); // not in the list
+  assert.strictEqual(serviceAllowed('GET', '/admin', ok, token), false);
+  assert.strictEqual(serviceAllowed('GET', '/api/links', 'Bearer wrong', token), false);
+  assert.strictEqual(serviceAllowed('GET', '/api/links', ok, ''), false); // no token in .env = off
+  assert.strictEqual(serviceAllowed('GET', '/api/links', 'Bearer short', 'short'), false);
+});
+
+test('Графика links: found by campaign and project, so a repeat updates instead of copying', () => {
+  const links = { a: { slug: 'a', project: 'jet', grafikaId: '7' }, b: { slug: 'b', project: 'beef', grafikaId: '7' }, c: { slug: 'c', project: 'jet' } };
+  assert.strictEqual(grafikaLinkOf(links, '7', 'jet').slug, 'a');
+  assert.strictEqual(grafikaLinkOf(links, '8', 'jet'), undefined);
+  assert.strictEqual(grafikaLinkOf(links, '', 'jet'), undefined);
 });

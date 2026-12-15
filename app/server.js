@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {
-  COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
+  serviceAllowed, grafikaLinkOf, COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   fetchAllVisits, validateLink, allVisitCounts, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 const { openDraws } = require('./draws');
@@ -20,6 +20,7 @@ const {
   DATA_DIR = path.join(__dirname, 'data'),
   VIVASEND_API_KEY,
   VIVASEND_URL = 'https://api.world.viva-send.com',
+  GRAFIKA_TOKEN,
 } = process.env;
 
 if (!ADMIN_PASS || ADMIN_PASS.length < 10) {
@@ -98,6 +99,7 @@ function persist(name = 'campaigns.json', data = campaigns) {
 
 const expected = crypto.createHash('sha256').update(`${ADMIN_USER}:${ADMIN_PASS}`).digest();
 function authed(req) {
+  if (serviceAllowed(req.method, new URL(req.url, 'http://x').pathname, req.headers.authorization, GRAFIKA_TOKEN)) return true;
   const h = req.headers.authorization || '';
   if (!h.startsWith('Basic ')) return false;
   const got = crypto.createHash('sha256').update(Buffer.from(h.slice(6), 'base64').toString()).digest();
@@ -332,6 +334,9 @@ async function saveLink(slug, body) {
       return [502, { errors: [e.message] }];
     }
   }
+  // the Графика campaign this link belongs to; an edit in the admin (no field) keeps it
+  const grafikaId = body.grafikaId ?? links[slug]?.grafikaId;
+  if (grafikaId) link.grafikaId = String(grafikaId).slice(0, 40);
   link.updatedAt = new Date().toISOString();
   links[slug] = link;
   persist('links.json', links);
@@ -348,8 +353,9 @@ async function createLinksForProjects(body) {
   for (const r of rows) {
     const name = projects[r.id].name;
     const title = body.title ? `${name} — ${body.title}` : name;
-    const [status, out] = await saveLink('', { ...body, title, project: r.id, code: r.code, url: '' });
-    if (status === 200) created.push({ project: name, code: out.code, shortUrl: out.shortUrl || out.slug, target: out.target });
+    const own = grafikaLinkOf(links, body.grafikaId, r.id);
+    const [status, out] = await saveLink(own ? own.slug : '', { ...body, title: own?.title || title, project: r.id, code: r.code, url: '' });
+    if (status === 200) created.push({ project: name, projectId: r.id, slug: out.slug, code: out.code, shortUrl: out.shortUrl || out.slug, target: out.target, title: out.title, updated: !!own });
     else failed.push(`${name}: ${out.errors.join('; ')}`);
   }
   return [200, { created, failed }];

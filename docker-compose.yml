@@ -45,6 +45,7 @@ services:
       SHLINK_API_KEY: ${SHLINK_API_KEY}
       LANDING_BASE: ${SCHEME}://${DOMAIN}
       VIVASEND_API_KEY: ${VIVASEND_API_KEY:-}
+      GRAFIKA_TOKEN: ${GRAFIKA_TOKEN:-}
       DATA_DIR: /data
     volumes: [app_data:/data]
     depends_on: [shlink]

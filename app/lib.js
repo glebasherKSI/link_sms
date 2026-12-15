@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('node:crypto');
+
 const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const CODE = /^[A-Za-z0-9_]{1,30}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -678,4 +680,25 @@ async function allVisitCounts(cfg) {
   return counts;
 }
 
-module.exports = { fetchAllVisits, slugOfVisit, validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+// Service access for Графика (server-to-server): a Bearer token from .env, only for the methods it needs.
+// The admin login keeps working as before; the token never opens the admin pages.
+const SERVICE_ROUTES = [
+  ['GET', '/api/projects'],
+  ['GET', '/api/links'],
+  ['POST', '/api/links/bulk'],
+  ['POST', '/api/analytics'],
+];
+function serviceAllowed(method, pathname, header, token) {
+  if (!token || token.length < 24 || !SERVICE_ROUTES.some(([m, p]) => m === method && p === pathname)) return false;
+  const got = String(header || '');
+  if (!got.startsWith('Bearer ')) return false;
+  const a = crypto.createHash('sha256').update(got.slice(7)).digest();
+  const b = crypto.createHash('sha256').update(token).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+// The link Графика already made for this campaign and project: a repeated call updates it instead of adding a copy.
+const grafikaLinkOf = (links, grafikaId, project) =>
+  grafikaId ? Object.values(links).find((l) => l.grafikaId === grafikaId && l.project === project) : undefined;
+
+module.exports = { serviceAllowed, grafikaLinkOf, fetchAllVisits, slugOfVisit, validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
