@@ -1,52 +1,126 @@
-import { create as createConfetti } from '/static/vendor/confetti.module.mjs';
-
-// no worker: the page CSP does not allow blob: workers
-const confetti = createConfetti(null, { resize: true, useWorker: false, disableForReducedMotion: true });
+// Chest landing: the gift comes from the project (issuer in the header), the prize is issued as a certificate whose
+// serial number is the promo code. The server draws and keeps the prize (/open), counts claims (/claim beacon).
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 document.documentElement.classList.toggle('rm', reducedMotion);
 
 const slug = location.pathname.split('/')[2];
-const KEY = `bonus:${slug}`;
+const KEY = `bonus:${slug}`; // promo code already drawn on this device: a return visit shows it at once
+const LANG_KEY = `lang:${slug}`; // the language picked by hand wins over the browser one
 const app = document.getElementById('app');
-// default prize colours, in order; a colour from the admin wins
-const PALETTE = ['#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899', '#22c55e', '#3b82f6'];
+const IMG = (name) => `/static/img/${name}.webp`;
 
-// Interface texts per campaign language; campaign texts themselves come from the admin.
 const I18N = {
   ru: {
-    openChest: 'Открыть сундук', mayDrop: 'Что может выпасть', prizesInfo: 'Призы и шансы', close: 'Закрыть', chance: 'шанс',
-    youGot: 'Вам выпало', yours: 'Ваш бонус', claim: 'Забрать бонус', terms: 'Условия акции',
-    foot: '18+ · Играйте ответственно', opening: 'Открываем…', code: 'Промокод', copy: 'копировать', copied: 'скопировано ✓',
-    reserved: 'Бонус закреплён за вами', vpn: 'Сайт не открывается? Включите VPN и нажмите кнопку ещё раз — промокод сохранится.', ended: 'Акция закончилась', endedText: 'Спасибо, что заглянули. Новые подарки — в следующих рассылках.', unavailable: 'Акция недоступна', error: 'Не получилось открыть, попробуйте ещё раз',
+    open: 'Открыть сундук', inside: 'Что внутри', chance: 'шанс', terms: 'Условия акции', until: 'Акция до {date}',
+    code: 'Промокод', copy: 'Скопировать', copied: 'Скопировано',
+    claim: 'Забрать бонус', reserved: 'Бонус закреплён за вами. Вернуться к нему можно по той же ссылке.',
+    vpn: 'Сайт не открывается? Включите VPN и нажмите кнопку ещё раз, промокод сохранится.',
+    foot: '18+ · Играйте ответственно', ended: 'Акция закончилась', endedText: 'Срок акции вышел {date}. Новые подарки придут в следующих сообщениях.',
+    endedShort: 'Новые подарки придут в следующих сообщениях.', notFound: 'Такой акции нет', notFoundText: 'Проверьте ссылку из сообщения.',
+    netError: 'Не получилось открыть. Проверьте интернет и нажмите ещё раз.', loadError: 'Страница не загрузилась', retry: 'Повторить',
+    language: 'Язык', opening: 'Открываем сундук',
   },
   en: {
-    openChest: 'Open the chest', mayDrop: 'What you can win', prizesInfo: 'Prizes and odds', close: 'Close', chance: 'chance',
-    youGot: 'You got', yours: 'Your bonus', claim: 'Claim bonus', terms: 'Terms and conditions',
-    foot: '18+ · Play responsibly', opening: 'Opening…', code: 'Promo code', copy: 'copy', copied: 'copied ✓',
-    reserved: 'This bonus is reserved for you', vpn: 'Site not opening? Turn on a VPN and tap the button again — your promo code is saved.', ended: 'This offer has ended', endedText: 'Thanks for stopping by. New gifts are on the way in our next messages.', unavailable: 'This offer is not available', error: 'Couldn’t open the chest, please try again',
-  },
-  pt: {
-    openChest: 'Abrir o baú', mayDrop: 'O que pode sair', prizesInfo: 'Prêmios e chances', close: 'Fechar', chance: 'chance',
-    youGot: 'Você ganhou', yours: 'Seu bônus', claim: 'Resgatar bônus', terms: 'Termos e condições',
-    foot: '18+ · Jogue com responsabilidade', opening: 'Abrindo…', code: 'Código promocional', copy: 'copiar', copied: 'copiado ✓',
-    reserved: 'Este bônus está reservado para você', vpn: 'O site não abre? Ative uma VPN e toque no botão novamente — seu código fica salvo.', ended: 'Esta promoção terminou', endedText: 'Obrigado pela visita. Novos presentes chegam nas próximas mensagens.', unavailable: 'Oferta indisponível', error: 'Não foi possível abrir, tente novamente',
+    open: 'Open the chest', inside: 'What’s inside', chance: 'chance', terms: 'Terms', until: 'Ends {date}',
+    code: 'Promo code', copy: 'Copy', copied: 'Copied',
+    claim: 'Claim bonus', reserved: 'This bonus is yours. The same link brings you back to it.',
+    vpn: 'Site won’t open? Turn on a VPN and tap the button again. Your code stays saved.',
+    foot: '18+ · Play responsibly', ended: 'This offer has ended', endedText: 'It closed on {date}. New gifts will come in our next messages.',
+    endedShort: 'New gifts will come in our next messages.', notFound: 'Offer not found', notFoundText: 'Check the link in your message.',
+    netError: 'Couldn’t open it. Check your connection and tap again.', loadError: 'The page didn’t load', retry: 'Try again',
+    language: 'Language', opening: 'Opening the chest',
   },
   de: {
-    openChest: 'Truhe öffnen', mayDrop: 'Das kannst du gewinnen', prizesInfo: 'Preise und Chancen', close: 'Schließen', chance: 'Chance',
-    youGot: 'Du hast gewonnen', yours: 'Dein Bonus', claim: 'Bonus holen', terms: 'Teilnahmebedingungen',
-    foot: '18+ · Spiele verantwortungsbewusst', opening: 'Wird geöffnet…', code: 'Promocode', copy: 'kopieren', copied: 'kopiert ✓',
-    reserved: 'Dieser Bonus ist für dich reserviert', vpn: 'Seite lädt nicht? Aktiviere ein VPN und tippe erneut auf den Button – dein Promocode bleibt gespeichert.', ended: 'Diese Aktion ist beendet', endedText: 'Danke fürs Vorbeischauen. Neue Geschenke kommen mit den nächsten Nachrichten.', unavailable: 'Dieses Angebot ist nicht verfügbar', error: 'Öffnen fehlgeschlagen, bitte versuche es erneut',
+    open: 'Truhe öffnen', inside: 'Was drin ist', chance: 'Chance', terms: 'Teilnahmebedingungen', until: 'Gültig bis {date}',
+    code: 'Promocode', copy: 'Kopieren', copied: 'Kopiert',
+    claim: 'Bonus holen', reserved: 'Dieser Bonus gehört dir. Über denselben Link kommst du zurück.',
+    vpn: 'Seite lädt nicht? Schalte ein VPN ein und tippe erneut. Dein Code bleibt gespeichert.',
+    foot: '18+ · Spiele verantwortungsbewusst', ended: 'Diese Aktion ist beendet', endedText: 'Sie endete am {date}. Neue Geschenke kommen mit den nächsten Nachrichten.',
+    endedShort: 'Neue Geschenke kommen mit den nächsten Nachrichten.', notFound: 'Aktion nicht gefunden', notFoundText: 'Prüfe den Link aus deiner Nachricht.',
+    netError: 'Öffnen hat nicht geklappt. Prüfe die Verbindung und tippe erneut.', loadError: 'Seite nicht geladen', retry: 'Erneut versuchen',
+    language: 'Sprache', opening: 'Truhe wird geöffnet',
+  },
+  pt: {
+    open: 'Abrir o baú', inside: 'O que tem dentro', chance: 'chance', terms: 'Termos', until: 'Válido até {date}',
+    code: 'Código promocional', copy: 'Copiar', copied: 'Copiado',
+    claim: 'Resgatar bônus', reserved: 'Este bônus é seu. O mesmo link traz você de volta a ele.',
+    vpn: 'O site não abre? Ative uma VPN e toque de novo. Seu código fica salvo.',
+    foot: '18+ · Jogue com responsabilidade', ended: 'Esta promoção terminou', endedText: 'Ela terminou em {date}. Novos presentes chegam nas próximas mensagens.',
+    endedShort: 'Novos presentes chegam nas próximas mensagens.', notFound: 'Promoção não encontrada', notFoundText: 'Confira o link da sua mensagem.',
+    netError: 'Não deu para abrir. Verifique a conexão e toque de novo.', loadError: 'A página não carregou', retry: 'Tentar de novo',
+    language: 'Idioma', opening: 'Abrindo o baú',
   },
 };
-// before the campaign is loaded (e.g. "not available") the phone language is the best guess
-let t = I18N[(navigator.language || '').slice(0, 2)] || I18N.ru;
+const LOCALE = { ru: 'ru-RU', en: 'en-GB', de: 'de-DE', pt: 'pt-BR' };
+let lang = (navigator.language || '').slice(0, 2);
+const t = (k, vars = {}) => (I18N[lang] || I18N.ru)[k].replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? '');
+const when = (iso) => new Date(iso).toLocaleString(LOCALE[lang] || 'ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+  del: (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const SVG = 'http://www.w3.org/2000/svg';
 
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids.filter((k) => k != null && k !== ''));
+  e.append(...kids.filter((k) => k != null && k !== false && k !== ''));
   return e;
 }
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function svg(markup, cls, label) {
+  const s = new DOMParser().parseFromString(`<svg xmlns="${SVG}" ${markup}</svg>`, 'image/svg+xml').documentElement;
+  if (cls) s.setAttribute('class', cls);
+  if (label) { s.setAttribute('role', 'img'); s.setAttribute('aria-label', label); } else s.setAttribute('aria-hidden', 'true');
+  return document.importNode(s, true);
+}
+
+// ---- engraving: guilloche rosette (a few hypotrochoids) and a band for the certificate ----
+function rosette(R, r, d, turns, n = 720) {
+  let p = '';
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2 * turns;
+    const x = 200 + (R - r) * Math.cos(a) + d * Math.cos(((R - r) / r) * a);
+    const y = 200 + (R - r) * Math.sin(a) - d * Math.sin(((R - r) / r) * a);
+    p += `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }
+  return p;
+}
+const GUILLOCHE = `viewBox="0 0 400 400" fill="none" stroke="currentColor">
+  <circle cx="200" cy="200" r="196" stroke-width=".8" opacity=".55"/><circle cx="200" cy="200" r="189" stroke-width=".5" opacity=".4"/>
+  <path d="${rosette(184, 8, 34, 1, 1800)}" stroke-width=".4" opacity=".3"/>
+  <path d="${rosette(184, 8, 24, 1, 1800)}" stroke-width=".4" opacity=".22"/>
+  <circle cx="200" cy="200" r="150" stroke-width=".5" opacity=".25"/>`;
+const BAND = (() => {
+  let a = 'M0 11', b = 'M0 11';
+  for (let x = 0; x <= 520; x += 2) {
+    a += `L${x} ${(11 + 7 * Math.sin(x / 9)).toFixed(1)}`;
+    b += `L${x} ${(11 + 7 * Math.sin(x / 9 + Math.PI)).toFixed(1)}`;
+  }
+  return `viewBox="0 0 520 22" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width=".7"><path d="${a}"/><path d="${b}"/>`;
+})();
+
+// ---- bonus medals: our FS coin; percent and money engraved in the same gold ----
+const GOLD = "<radialGradient id='g' cx='.38' cy='.32' r='.8'><stop offset='0' stop-color='#fbe7ad'/><stop offset='.55' stop-color='#d4a64a'/><stop offset='1' stop-color='#7e5a1e'/></radialGradient>";
+const medal = (glyph) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='${SVG}' viewBox='0 0 64 64' width='128' height='128'><defs>${GOLD}</defs>
+  <circle cx='32' cy='33' r='27' fill='#5c3f12'/><circle cx='32' cy='31' r='27' fill='url(#g)'/>
+  <circle cx='32' cy='31' r='22.5' fill='none' stroke='#8a6420' stroke-width='1'/>
+  <circle cx='32' cy='31' r='20' fill='none' stroke='#fff1c4' stroke-opacity='.55' stroke-width='.6' stroke-dasharray='.6 2.2'/>
+  <g fill='none' stroke='#6e4d14' stroke-width='2.6' stroke-linecap='round'>${glyph}</g></svg>`)}`;
+const ICONS = {
+  fs: IMG('coin_fs'),
+  percent: medal("<circle cx='25' cy='24' r='4'/><circle cx='39' cy='38' r='4'/><path d='M40 21 24 41'/>"),
+  money: medal("<rect x='18' y='23' width='28' height='17' rx='2' stroke-width='2.2'/><circle cx='32' cy='31.5' r='4' stroke-width='2'/>"),
+};
+// type from Графика; older campaigns are guessed from the label
+const kindOf = (b) => b.type || (/фрис|спин|spin|giro|rodada|freispiel|\bfs\b/i.test(b.label) ? 'fs' : /%|депоз|deposit|depósito/i.test(b.label) ? 'percent' : 'money');
+const iconFor = (b) => b.image || ICONS[kindOf(b)];
+const icon = (b, cls = '') => el('img', { src: iconFor(b), alt: '', width: 128, height: 128, className: cls, decoding: 'async' });
+
+const CHECK = 'viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="7"/><path d="m5 8.2 2 2 4-4.4"/>';
+const SHIELD = 'viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.5 2.5 3.6v4.1c0 3.2 2.3 5.6 5.5 6.8 3.2-1.2 5.5-3.6 5.5-6.8V3.6Z"/><path d="m5.6 8 1.7 1.7 3.2-3.4" stroke-linecap="round"/>';
+const COPY = 'viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/>';
 
 // Pass mailing params (recipient, campaign) on, without overriding ones the link already has, e.g. the bonus code.
 function goUrl(b) {
@@ -54,270 +128,200 @@ function goUrl(b) {
   new URLSearchParams(location.search).forEach((v, k) => { if (k !== 'lang' && !u.searchParams.has(k)) u.searchParams.set(k, v); });
   return u.href;
 }
+const recipient = () => new URLSearchParams(location.search).get('r');
+const rq = () => (recipient() ? `?r=${encodeURIComponent(recipient())}` : '');
 
-// ---- prize icons: own SVG set, picked by the bonus label when the bonus has no image ----
-const GOLD = "<linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#fff4b8'/><stop offset='.5' stop-color='#ffc928'/><stop offset='1' stop-color='#c98600'/></linearGradient>";
-const svgUrl = (body) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' width='128' height='128'><defs>${GOLD}</defs>${body}</svg>`)}`;
-const coin = (y) => `<ellipse cx='32' cy='${y + 6}' rx='20' ry='6.5' fill='#a86c00'/><rect x='12' y='${y}' width='40' height='6' fill='#d99400'/><ellipse cx='32' cy='${y}' rx='20' ry='6.5' fill='url(#g)' stroke='#a86c00' stroke-width='1'/>`;
-const ICONS = {
-  gift: svgUrl(`<linearGradient id='r' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ff6b6b'/><stop offset='1' stop-color='#b3132a'/></linearGradient>
-    <rect x='11' y='29' width='42' height='28' rx='4' fill='url(#r)'/><rect x='7' y='21' width='50' height='12' rx='3' fill='url(#r)' stroke='#7a0b1c' stroke-opacity='.4'/>
-    <rect x='28' y='21' width='8' height='36' fill='url(#g)'/><path d='M32 21c-5-11-19-12-17-3 1 5 11 4 17 3zm0 0c5-11 19-12 17-3-1 5-11 4-17 3z' fill='url(#g)' stroke='#a86c00' stroke-width='1'/>`),
-  coins: svgUrl(`${coin(44)}${coin(36)}${coin(28)}<circle cx='44' cy='22' r='13' fill='url(#g)' stroke='#a86c00' stroke-width='1.5'/><circle cx='44' cy='22' r='9' fill='none' stroke='#a86c00' stroke-opacity='.6'/><path d='M44 15l2 4.6 5 .5-3.8 3.3 1.1 4.9L44 25.8 39.7 28.3l1.1-4.9-3.8-3.3 5-.5z' fill='#a86c00'/>`),
-  spins: '/static/img/coin_fs.webp',
-  percent: svgUrl(`<linearGradient id='p' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ff7ad9'/><stop offset='1' stop-color='#8b2fd6'/></linearGradient>
-    <path d='M32 4l6 7 9-2 2 9 8 5-4 8 4 8-8 5-2 9-9-2-6 7-6-7-9 2-2-9-8-5 4-8-4-8 8-5 2-9 9 2z' fill='url(#p)' stroke='#fff' stroke-opacity='.6' stroke-width='1.5'/>
-    <text x='32' y='42' text-anchor='middle' font-family='Arial Black,Arial,sans-serif' font-weight='900' font-size='26' fill='#fff'>%</text>`),
-};
-// the bonus type from Графика decides; older campaigns are guessed from the label
-const TYPE_ICON = { fs: 'spins', percent: 'percent', money: 'coins' };
-const iconFor = (b) => b.image || ICONS[TYPE_ICON[b.type]
-  || (/фрис|спин|spin|giro|rodada|freispiel|\bfs\b/i.test(b.label) ? 'spins'
-    : /%|депоз|deposit|depósito/i.test(b.label) ? 'percent'
-      : /кэшб|кешб|cash|reembolso|€|\$|₽|руб|eur|usd|деньг|бал/i.test(b.label) ? 'coins' : 'gift')];
-
-// ---- chest pictures (public/img): one New Year chest, closed and open; c — the glow behind it (its crimson lacquer) ----
-const IMG = (name) => `/static/img/${name}.webp`;
-const CHEST = { closed: 'chest_closed', open: 'chest_open', c: '#d6286e' };
-const star = (x, y, r) => `<path d="M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z"/>`;
-const SPARKS = `<svg viewBox="0 0 160 160" aria-hidden="true"><g class="spark" fill="#fff">${star(16, 34, 6)}${star(146, 26, 5)}${star(150, 100, 4)}${star(10, 108, 3.5)}</g></svg>`;
-
-// both pictures are in the page from the start, so the open one is already loaded when the chest opens
-function chestArt() {
-  const art = el('div', { className: 'case' },
-    el('img', { className: 'c-closed', src: IMG(CHEST.closed), alt: '' }),
-    el('img', { className: 'c-open', src: IMG(CHEST.open), alt: '' }));
-  art.style.setProperty('--c', CHEST.c);
-  art.insertAdjacentHTML('beforeend', SPARKS);
-  return art;
-}
-
-// Reel filler is drawn with the prize weights; the cards right next to the winner are never rarer
-// than the winner, so the stop can't read as "the big prize was one card away" (no near-miss).
-const REEL_LEN = 40;
-const WIN_AT = 34;
-function drawLocal(bonuses) {
-  const total = bonuses.reduce((s, b) => s + b.weight, 0);
-  let r = Math.random() * total;
-  const i = bonuses.findIndex((b) => (r -= b.weight) < 0);
-  return i < 0 ? bonuses.length - 1 : i;
-}
-function reelItems(bonuses, win) {
-  const items = Array.from({ length: REEL_LEN }, () => drawLocal(bonuses));
-  const notRarer = bonuses.map((_, i) => i).filter((i) => i !== win && bonuses[i].weight >= bonuses[win].weight);
-  const safe = () => (notRarer.length ? notRarer[Math.floor(Math.random() * notRarer.length)] : win);
-  items[WIN_AT] = win;
-  items[WIN_AT - 1] = safe();
-  items[WIN_AT + 1] = safe();
-  return items;
-}
-
-// ?lang= forces a version (admin preview); otherwise the server picks it by the browser language
-const forcedLang = new URLSearchParams(location.search).get('lang');
-fetch(`/api/public/${encodeURIComponent(slug)}${forcedLang ? `?lang=${encodeURIComponent(forcedLang)}` : ''}`)
-  .then((r) => (r.ok ? r.json() : Promise.reject()))
-  .then(render)
-  .catch(() => app.replaceChildren(el('p', { className: 'msg', textContent: t.unavailable })));
-
-function render(c) {
-  t = I18N[c.lang] || I18N.ru;
-  if (c.ended) return renderEnded(c);
-  document.documentElement.lang = c.lang === 'pt' ? 'pt-BR' : c.lang || 'ru';
-  document.title = c.title;
-  const root = document.documentElement.style;
-  root.setProperty('--accent', c.accent);
-  root.setProperty('--bg', c.bg);
-  if (c.background) {
-    document.body.classList.add('has-image');
-    document.body.style.backgroundImage = `url("${c.background}")`;
+// ---- loading: ?lang= (a shared link) first, then the language picked by hand, then the server's browser choice ----
+let current = null;
+async function load(forced) {
+  const want = forced || new URLSearchParams(location.search).get('lang') || store.get(LANG_KEY);
+  let res;
+  try {
+    res = await fetch(`/api/public/${encodeURIComponent(slug)}${want ? `?lang=${encodeURIComponent(want)}` : ''}`);
+  } catch {
+    return renderNotice('loadError', null, true);
   }
-  // prizes from Графика (they have a type) take the campaign accent: one palette with the chest; older ones keep the rainbow
-  c.bonuses.forEach((b, i) => { b.color ||= b.type ? c.accent : PALETTE[i % PALETTE.length]; b.weight ||= 1; });
-  const total = c.bonuses.reduce((s, b) => s + b.weight, 0);
-  const chance = (b) => `${Math.round((b.weight / total) * 100)}%`;
+  if (res.status === 404) return renderNotice('notFound');
+  if (!res.ok) return renderNotice('loadError', null, true);
+  current = await res.json();
+  lang = I18N[current.lang] ? current.lang : 'ru';
+  theme(current);
+  if (current.ended) return renderEnded(current);
+  const kept = current.bonuses.findIndex((b) => b.code === store.get(KEY));
+  return kept >= 0 ? renderResult(current, kept, false) : renderStart(current);
+}
 
-  const open = el('button', { className: 'open', type: 'button', textContent: c.openText || t.openChest });
-  const error = el('p', { className: 'error', hidden: true, textContent: t.error });
-  open.addEventListener('click', async () => {
-    open.disabled = true;
+function theme(c) {
+  document.documentElement.lang = c.lang === 'pt' ? 'pt-BR' : c.lang || 'ru';
+  document.title = c.projectName ? `${c.projectName} · ${c.title}` : c.title;
+  const root = document.documentElement.style;
+  if (c.accent) root.setProperty('--accent', c.accent);
+  if (c.bg) { root.setProperty('--bg', c.bg); document.querySelector('meta[name=theme-color]').content = c.bg; }
+  document.body.classList.toggle('has-image', !!c.background);
+  document.body.style.backgroundImage = c.background ? `url("${c.background}")` : '';
+}
+
+// header: the issuer and the language switch; switching keeps the prize (the server keys it by campaign group)
+function bar(c) {
+  if (!c) return null; // nothing loaded: no issuer to name
+  const issuer = el('div', { className: 'issuer' },
+    c?.logo ? el('img', { src: c.logo, alt: '', height: 30 }) : null,
+    c?.projectName ? el('span', { className: 'issuer-name', textContent: c.projectName }) : null);
+  const langs = (c?.langs || []).length > 1
+    ? el('nav', { className: 'langs', ariaLabel: t('language') }, ...c.langs.map((l) => {
+      const b = el('button', { type: 'button', textContent: l.toUpperCase(), lang: l });
+      b.setAttribute('aria-pressed', String(l === c.lang));
+      b.addEventListener('click', () => {
+        if (l === c.lang) return;
+        store.set(LANG_KEY, l);
+        const u = new URL(location.href);
+        u.searchParams.delete('lang');
+        history.replaceState(null, '', u);
+        load(l);
+      });
+      return b;
+    }))
+    : null;
+  return el('header', { className: 'bar' }, issuer, langs);
+}
+
+function medalStage(c, open = false) {
+  const closed = el('img', { className: 'closed-art', src: IMG('chest_closed'), alt: '', width: 640, height: 640 });
+  const opened = el('img', { className: 'open-art', src: IMG('chest_open'), alt: '', width: 640, height: 640 });
+  if (open) { closed.style.opacity = '0'; opened.style.opacity = '1'; }
+  const art = el('div', { className: 'art' }, closed, opened);
+  const chest = el('div', { className: 'chest' }, art);
+  const m = el('div', { className: 'medal' }, svg(GUILLOCHE, 'guilloche'), chest);
+  return { m, chest, art, closed, opened };
+}
+
+function ledger(c) {
+  const total = c.bonuses.reduce((s, b) => s + (b.weight || 1), 0);
+  return el('section', { className: 'ledger', ariaLabel: t('inside') },
+    el('h2', { textContent: t('inside') }),
+    el('ol', {}, ...c.bonuses.map((b) => el('li', {},
+      icon(b),
+      el('span', { className: 'what' }, el('b', { textContent: b.label }), b.note ? el('small', { textContent: b.note }) : null),
+      el('span', { className: 'pct' }, el('b', { textContent: `${Math.round(((b.weight || 1) / total) * 100)}%` }), el('small', { textContent: t('chance') }))))));
+}
+const termsBlock = (c) => (c.terms ? el('details', { className: 'terms' }, el('summary', { textContent: t('terms') }), el('p', { textContent: c.terms })) : null);
+const foot = () => el('p', { className: 'foot', textContent: t('foot') });
+
+function renderStart(c) {
+  const { m, chest, art, closed, opened } = medalStage(c);
+  const btn = el('button', { className: 'cta', type: 'button', textContent: c.openText || t('open') });
+  const error = el('p', { className: 'error', hidden: true, role: 'alert', textContent: t('netError') });
+  const stage = el('div', { className: 'stage' }, m, btn, error);
+  const hero = el('header', { className: 'hero' },
+    el('h1', { textContent: c.title }),
+    c.subtitle ? el('p', { className: 'sub', textContent: c.subtitle }) : null,
+    c.endsAt ? el('p', { className: 'until', textContent: t('until', { date: when(c.endsAt) }) }) : null);
+  app.replaceChildren(bar(c), el('div', { className: 'start enter' }, hero, stage, ledger(c), termsBlock(c)), foot());
+
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
     error.hidden = true;
+    let index;
     try {
-      // the server draws and remembers the prize for this recipient; r comes from the mailing link
-      const r = new URLSearchParams(location.search).get('r');
-      const res = await fetch(`/api/public/${encodeURIComponent(c.slug)}/open${r ? `?r=${encodeURIComponent(r)}` : ''}`, { method: 'POST' });
-      if (res.status === 410) return renderEnded(c); // ended while the page was open
+      const res = await fetch(`/api/public/${encodeURIComponent(c.slug)}/open${rq()}`, { method: 'POST' });
+      if (res.status === 410) return load(c.lang); // ended while the page was open
       if (!res.ok) throw new Error(String(res.status));
-      const { index } = await res.json();
+      ({ index } = await res.json());
       if (!c.bonuses[index]) throw new Error('bad index');
-      try { localStorage.setItem(KEY, c.bonuses[index].code); } catch { /* private mode */ }
-      openChest(c, index, true);
     } catch {
       error.hidden = false;
-      open.disabled = false;
+      btn.disabled = false;
+      return;
     }
+    store.set(KEY, c.bonuses[index].code);
+    btn.setAttribute('aria-label', t('opening'));
+    await openSequence({ chest, art, closed, opened, stage: m }, c.bonuses[index]);
+    renderResult(c, index, true);
   });
-
-  const infoBtn = el('button', { className: 'info-btn', type: 'button', textContent: 'i', ariaLabel: t.prizesInfo, ariaHasPopup: 'dialog' });
-  infoBtn.addEventListener('click', () => openPrizes(c, chance, infoBtn));
-  const chest = el('section', { className: 'chest' },
-    el('div', { className: 'rays' }),
-    infoBtn,
-    chestArt(),
-    open, error);
-
-  // language switch: a link per language version, other params (r, utm) kept; the prize stays the same
-  const langs = langSwitch(c);
-
-  app.replaceChildren(...[
-    c.logo || langs ? el('div', { className: 'top' }, el('span'), c.logo ? el('img', { className: 'logo', src: c.logo, alt: '' }) : el('span'), langs || el('span')) : null,
-    el('header', { className: 'hero' },
-      el('h1', { textContent: c.title }),
-      c.subtitle ? el('p', { className: 'sub', textContent: c.subtitle }) : null),
-    chest,
-    el('p', { className: 'foot', textContent: t.foot }),
-  ].filter(Boolean));
-
-  // shown again right away on a return visit from the same device
-  let saved = null;
-  try { saved = localStorage.getItem(KEY); } catch { /* private mode */ }
-  const i = c.bonuses.findIndex((b) => b.code === saved);
-  if (i >= 0) openChest(c, i, false);
 }
 
-// The offer is over: same look and title, a short note instead of the chest; a kept prize is forgotten.
+// Opening in stages: a tremor, the lid (closed -> open art), the prize rising out of the chest. Transforms and opacity only.
+async function openSequence({ chest, art, closed, opened, stage }, b) {
+  const out = 'cubic-bezier(.23, 1, .32, 1)';
+  chest.style.animation = 'none';
+  if (reducedMotion) {
+    closed.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' });
+    await opened.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, fill: 'forwards' }).finished;
+    await wait(250);
+    return;
+  }
+  await art.animate([
+    { transform: 'rotate(0)' }, { transform: 'rotate(-2.5deg)' }, { transform: 'rotate(3deg)' }, { transform: 'rotate(-3.5deg) translateY(-2px)' },
+    { transform: 'rotate(3deg)' }, { transform: 'rotate(-1.5deg)' }, { transform: 'rotate(0)' },
+  ], { duration: 640, easing: 'ease-in-out' }).finished;
+  navigator.vibrate?.(18);
+  closed.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' });
+  opened.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 420, easing: out, fill: 'forwards' });
+  const prize = el('img', { className: 'prize-rise', src: iconFor(b), alt: '', width: 128, height: 128 });
+  stage.append(prize);
+  await wait(160);
+  await prize.animate([
+    { opacity: 0, transform: 'translateY(30%) scale(.45)' },
+    { opacity: 1, transform: 'translateY(-70%) scale(1)' },
+  ], { duration: 760, easing: out, fill: 'forwards' }).finished;
+  navigator.vibrate?.(30);
+  await wait(420);
+}
+
+// the serial number resolves sign by sign, like a counter settling
+function serialDigits(code, animate) {
+  const dd = el('dd', { ariaLabel: code });
+  [...code].forEach((ch, i) => {
+    const s = el('span', { textContent: ch, ariaHidden: 'true' });
+    if (animate && !reducedMotion) s.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 320, delay: 380 + i * 45, easing: 'cubic-bezier(.23, 1, .32, 1)', fill: 'backwards' });
+    dd.append(s);
+  });
+  return dd;
+}
+
+function renderResult(c, index, animate) {
+  const b = c.bonuses[index];
+  const copy = el('button', { className: 'copy', type: 'button', ariaLabel: t('copy'), title: t('copy') }, svg(COPY));
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(b.code);
+      copy.replaceChildren(svg(CHECK));
+      copy.ariaLabel = t('copied');
+      copy.title = t('copied');
+    } catch { /* clipboard blocked */ }
+  });
+  const cta = el('a', { className: 'cta', href: goUrl(b), textContent: c.buttonText || t('claim') });
+  // counted as "claimed"; a beacon survives the page leaving for the project site
+  cta.addEventListener('click', () => navigator.sendBeacon?.(`/api/public/${encodeURIComponent(c.slug)}/claim${rq()}`));
+  const cert = el('section', { className: 'cert' },
+    svg(BAND, 'band'),
+    icon(b, 'medal-sm'),
+    el('h1', { textContent: b.label }),
+    b.note ? el('p', { className: 'note', textContent: b.note }) : null,
+    el('dl', { className: 'serial' }, el('dt', { textContent: t('code') }), serialDigits(b.code, animate), copy),
+    cta,
+    el('p', { className: 'reserved' }, svg(CHECK), el('span', { textContent: t('reserved') })),
+    // casino domains are blocked in some countries; the link itself stays the same
+    el('p', { className: 'vpn' }, svg(SHIELD), el('span', { textContent: t('vpn') })));
+  const side = el('div', { className: 'side' }, medalStage(c, true).m);
+  const view = el('div', { className: `result${animate ? ' enter' : ''}` }, side, cert, termsBlock(c));
+  app.replaceChildren(bar(c), view, foot());
+  if (animate) cta.focus({ preventScroll: true });
+}
+
+function notice(title, text, action) {
+  return el('div', { className: 'notice enter' }, el('section', { className: 'cert' }, svg(BAND, 'band'),
+    el('h1', { textContent: title }), text ? el('p', { textContent: text }) : null, action));
+}
 function renderEnded(c) {
-  try { localStorage.removeItem(KEY); } catch { /* private mode */ }
-  document.title = c.title;
-  const root = document.documentElement.style;
-  root.setProperty('--accent', c.accent);
-  root.setProperty('--bg', c.bg);
-  if (c.background) {
-    document.body.classList.add('has-image');
-    document.body.style.backgroundImage = `url("${c.background}")`;
-  }
-  app.replaceChildren(...[
-    langSwitch(c) ? el('div', { className: 'top' }, el('span'), c.logo ? el('img', { className: 'logo', src: c.logo, alt: '' }) : el('span'), langSwitch(c)) : null,
-    el('header', { className: 'hero' }, el('h1', { textContent: c.title })),
-    el('section', { className: 'chest ended' },
-      el('img', { className: 'ended-art', src: '/static/img/coin_fs.webp', alt: '' }),
-      el('h2', { textContent: t.ended }),
-      el('p', { textContent: t.endedText })),
-    el('p', { className: 'foot', textContent: t.foot }),
-  ].filter(Boolean));
+  store.del(KEY); // the offer is over: a kept prize no longer applies
+  app.replaceChildren(bar(c), notice(t('ended'), c.endsAt ? t('endedText', { date: when(c.endsAt) }) : t('endedShort')), foot());
+}
+function renderNotice(kind, c, retry) {
+  const again = retry ? el('button', { className: 'cta', type: 'button', textContent: t('retry') }) : null;
+  again?.addEventListener('click', () => load());
+  app.replaceChildren(...[bar(c), notice(t(kind), kind === 'notFound' ? t('notFoundText') : null, again), foot()].filter(Boolean));
 }
 
-// language switch: a link per language version, other params (r, utm) kept
-function langSwitch(c) {
-  if ((c.langs || []).length < 2) return null;
-  return el('nav', { className: 'langs', ariaLabel: 'Language' }, ...c.langs.map((l) => {
-    const u = new URL(location.href);
-    u.searchParams.set('lang', l);
-    const a = el('a', { href: u.pathname + u.search, textContent: l.toUpperCase(), lang: l });
-    if (l === c.lang) a.setAttribute('aria-current', 'true');
-    return a;
-  }));
-}
-
-// Bottom sheet with every prize and its chance; closes on ✕, the backdrop, a swipe down or Esc.
-function openPrizes(c, chance, opener) {
-  const close = el('button', { className: 'sheet-close', type: 'button', textContent: '✕', ariaLabel: t.close });
-  const panel = el('div', { className: 'sheet-panel' },
-    el('span', { className: 'grip', ariaHidden: 'true' }),
-    el('div', { className: 'sheet-head' }, el('h2', { textContent: t.mayDrop }), close),
-    el('ul', { className: 'prizes' }, ...c.bonuses.map((b) => {
-      const row = el('li', {},
-        el('img', { src: iconFor(b), alt: '' }),
-        el('span', { className: 'what' }, el('b', { textContent: b.label }), b.note ? el('small', { textContent: b.note }) : null),
-        el('span', { className: 'pct' }, el('b', { textContent: chance(b) }), el('small', { textContent: t.chance })));
-      row.style.setProperty('--pc', b.color);
-      return row;
-    })),
-    // campaign terms live here now that the page has no terms link
-    c.terms ? el('div', { className: 'terms' }, el('h3', { textContent: t.terms }), el('p', { textContent: c.terms })) : null);
-  const sheet = el('div', { className: 'sheet', role: 'dialog', ariaModal: 'true', ariaLabel: t.mayDrop }, panel);
-  const shut = () => {
-    sheet.classList.add('closing');
-    setTimeout(() => { sheet.remove(); document.body.style.overflow = ''; opener.focus({ preventScroll: true }); }, reducedMotion ? 0 : 220);
-    removeEventListener('keydown', onKey);
-  };
-  const onKey = (e) => { if (e.key === 'Escape') shut(); };
-  close.addEventListener('click', shut);
-  sheet.addEventListener('click', (e) => { if (e.target === sheet) shut(); });
-  // swipe down on the panel to dismiss
-  let y0 = null;
-  panel.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; }, { passive: true });
-  panel.addEventListener('touchend', (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 70) shut(); y0 = null; });
-  addEventListener('keydown', onKey);
-  document.body.style.overflow = 'hidden';
-  document.body.append(sheet);
-  close.focus({ preventScroll: true });
-}
-
-async function openChest(c, win, animate) {
-  const b = c.bonuses[win];
-  document.body.style.overflow = 'hidden';
-  const status = el('div', { className: 'status', textContent: t.opening });
-  const strip = el('div', { className: 'strip' }, ...reelItems(c.bonuses, win).map((i, n) => {
-    const p = c.bonuses[i];
-    const card = el('div', { className: n === WIN_AT ? 'card win' : 'card' }, el('img', { src: iconFor(p), alt: '' }), el('span', { textContent: p.label }));
-    card.style.setProperty('--pc', p.color);
-    return card;
-  }));
-  const reel = el('div', { className: 'reel', ariaHidden: 'true' }, strip, el('div', { className: 'marker' }));
-  const wrap = el('div', { className: 'wrap' }, status, chestArt(), reel);
-  const stage = el('div', { className: 'stage', role: 'dialog', ariaModal: 'true', ariaLabel: t.yours }, el('div', { className: 'flash' }), wrap);
-  stage.style.setProperty('--c', c.accent);
-  document.body.append(stage);
-
-  if (animate) {
-    const cs = getComputedStyle(reel);
-    const card = parseFloat(cs.getPropertyValue('--card'));
-    const pitch = card + parseFloat(cs.getPropertyValue('--gap'));
-    const at = (i) => `translateX(${-(i * pitch + card / 2)}px)`; // card i centred under the marker
-    strip.style.transform = at(reducedMotion ? WIN_AT : 2);
-
-    if (!reducedMotion) { stage.classList.add('shaking'); await wait(700); }
-    stage.classList.add('opened');
-    navigator.vibrate?.(20);
-    await wait(reducedMotion ? 150 : 350);
-    stage.classList.add('rolling');
-    status.textContent = '';
-    if (!reducedMotion) {
-      // one smooth deceleration landing dead-centre on the winner: no overshoot, no crawl past a neighbour
-      await strip.animate([{ transform: at(2) }, { transform: at(WIN_AT) }],
-        { duration: 4800, easing: 'cubic-bezier(.12,.72,.16,1)', fill: 'forwards' }).finished;
-    }
-    stage.classList.add('landed');
-    navigator.vibrate?.(40);
-    await wait(reducedMotion ? 500 : 900);
-  }
-  showResult(c, stage, wrap, b, animate);
-}
-
-function showResult(c, stage, wrap, b, animate) {
-  stage.classList.add('result');
-  stage.style.setProperty('--c', b.color);
-  const code = el('button', { className: 'code', type: 'button' }, el('small', { textContent: t.code }), el('b', { textContent: b.code }), el('small', { textContent: t.copy }));
-  code.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(b.code); code.lastChild.textContent = t.copied; } catch { /* clipboard blocked */ }
-  });
-  const cta = el('a', { className: 'cta', href: goUrl(b), textContent: c.buttonText || t.claim });
-  // counted as "claimed" for the report; a beacon survives the page leaving for the casino
-  cta.addEventListener('click', () => {
-    const r = new URLSearchParams(location.search).get('r');
-    navigator.sendBeacon?.(`/api/public/${encodeURIComponent(c.slug)}/claim${r ? `?r=${encodeURIComponent(r)}` : ''}`);
-  });
-  wrap.append(
-    el('div', { className: 'prize' }, el('img', { src: iconFor(b), alt: '' })),
-    el('div', { className: 'reveal' },
-      el('span', { className: 'kicker', textContent: animate ? t.youGot : t.yours }),
-      el('strong', { textContent: b.label }),
-      b.note ? el('span', { className: 'note', textContent: b.note }) : null,
-      code, cta,
-      el('span', { className: 'fine', textContent: t.reserved }),
-      // casino domains are blocked in some countries; the link itself stays the same
-      el('p', { className: 'vpn', textContent: t.vpn })));
-  cta.focus({ preventScroll: true });
-  if (animate) confetti({ particleCount: 120, spread: 80, startVelocity: 42, origin: { y: 0.3 }, colors: [b.color, '#ffffff', '#ffc928'] });
-}
+load();

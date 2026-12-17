@@ -115,11 +115,13 @@ const STATIC = {
 };
 // landing pictures (chests, prize icons): every .webp in public/img
 for (const f of fs.readdirSync(path.join(PUB, 'img'))) if (/^[\w-]+\.webp$/.test(f)) STATIC[`/static/img/${f}`] = [`img/${f}`, 'image/webp', false];
+// landing faces (OFL, self-hosted: the page CSP allows only 'self')
+for (const f of fs.readdirSync(path.join(PUB, 'fonts'))) if (/^[\w-]+\.woff2$/.test(f)) STATIC[`/static/fonts/${f}`] = [`fonts/${f}`, 'font/woff2', false];
 const CSP = "default-src 'self'; img-src 'self' data: https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
   // pictures are cached by the phone for a day: ~60 KB each, the same for every visit
-  const cache = type.startsWith('image/') ? 'public, max-age=86400' : 'no-store';
+  const cache = type.startsWith('image/') || type.startsWith('font/') ? 'public, max-age=86400' : 'no-store';
   res.writeHead(status, { 'Content-Type': type, 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
@@ -575,13 +577,14 @@ const server = http.createServer(async (req, res) => {
       // the offer is over: the look and the texts stay, the chest and its prizes go
       if (offerEnded(c)) {
         return send(res, 200, {
-          ended: true, slug: c.slug, lang: c.lang, title: c.title, endsAt: c.endsAt, background: c.background,
+          ended: true, slug: c.slug, lang: c.lang, title: c.title, endsAt: c.endsAt, background: c.background, projectName: projects[project]?.name || '',
           ...themeOf(c, projects[project]), langs: Object.keys(LANG_DEFAULTS).filter((l) => live.has(l)),
         });
       }
       return send(res, 200, {
         ...rest,
         ...themeOf(c, projects[project]),
+        projectName: projects[project]?.name || '', // the issuer of the gift, shown in the page header
         langs: Object.keys(LANG_DEFAULTS).filter((l) => live.has(l)), // for the language switch on the page
         // the bonus click goes through Shlink so it is counted; direct URL only when Shlink is off
         bonuses: c.bonuses.map(({ url: u, target: t, shortUrl: s, utmContent, ...b }) => ({ ...b, go: s || t || u })),
