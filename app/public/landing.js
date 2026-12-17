@@ -18,7 +18,7 @@ const I18N = {
     foot: '18+ · Играйте ответственно', ended: 'Акция закончилась', endedText: 'Срок акции вышел {date}. Новые подарки придут в следующих сообщениях.',
     endedShort: 'Новые подарки придут в следующих сообщениях.', notFound: 'Такой акции нет', notFoundText: 'Проверьте ссылку из сообщения.',
     netError: 'Не получилось открыть. Проверьте интернет и нажмите ещё раз.', loadError: 'Страница не загрузилась', retry: 'Повторить',
-    language: 'Язык', opening: 'Открываем сундук',
+    language: 'Язык', opening: 'Открываем сундук', odds: 'Шансы и условия', close: 'Закрыть',
   },
   en: {
     open: 'Open the chest', inside: 'What’s inside', chance: 'chance', terms: 'Terms', until: 'Ends {date}',
@@ -28,7 +28,7 @@ const I18N = {
     foot: '18+ · Play responsibly', ended: 'This offer has ended', endedText: 'It closed on {date}. New gifts will come in our next messages.',
     endedShort: 'New gifts will come in our next messages.', notFound: 'Offer not found', notFoundText: 'Check the link in your message.',
     netError: 'Couldn’t open it. Check your connection and tap again.', loadError: 'The page didn’t load', retry: 'Try again',
-    language: 'Language', opening: 'Opening the chest',
+    language: 'Language', opening: 'Opening the chest', odds: 'Odds and terms', close: 'Close',
   },
   de: {
     open: 'Truhe öffnen', inside: 'Was drin ist', chance: 'Chance', terms: 'Teilnahmebedingungen', until: 'Gültig bis {date}',
@@ -38,7 +38,7 @@ const I18N = {
     foot: '18+ · Spiele verantwortungsbewusst', ended: 'Diese Aktion ist beendet', endedText: 'Sie endete am {date}. Neue Geschenke kommen mit den nächsten Nachrichten.',
     endedShort: 'Neue Geschenke kommen mit den nächsten Nachrichten.', notFound: 'Aktion nicht gefunden', notFoundText: 'Prüfe den Link aus deiner Nachricht.',
     netError: 'Öffnen hat nicht geklappt. Prüfe die Verbindung und tippe erneut.', loadError: 'Seite nicht geladen', retry: 'Erneut versuchen',
-    language: 'Sprache', opening: 'Truhe wird geöffnet',
+    language: 'Sprache', opening: 'Truhe wird geöffnet', odds: 'Chancen und Bedingungen', close: 'Schließen',
   },
   pt: {
     open: 'Abrir o baú', inside: 'O que tem dentro', chance: 'chance', terms: 'Termos', until: 'Válido até {date}',
@@ -48,7 +48,7 @@ const I18N = {
     foot: '18+ · Jogue com responsabilidade', ended: 'Esta promoção terminou', endedText: 'Ela terminou em {date}. Novos presentes chegam nas próximas mensagens.',
     endedShort: 'Novos presentes chegam nas próximas mensagens.', notFound: 'Promoção não encontrada', notFoundText: 'Confira o link da sua mensagem.',
     netError: 'Não deu para abrir. Verifique a conexão e toque de novo.', loadError: 'A página não carregou', retry: 'Tentar de novo',
-    language: 'Idioma', opening: 'Abrindo o baú',
+    language: 'Idioma', opening: 'Abrindo o baú', odds: 'Chances e termos', close: 'Fechar',
   },
 };
 const LOCALE = { ru: 'ru-RU', en: 'en-GB', de: 'de-DE', pt: 'pt-BR' };
@@ -120,6 +120,8 @@ const icon = (b, cls = '') => el('img', { src: iconFor(b), alt: '', width: 128, 
 
 const CHECK = 'viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="7"/><path d="m5 8.2 2 2 4-4.4"/>';
 const SHIELD = 'viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.5 2.5 3.6v4.1c0 3.2 2.3 5.6 5.5 6.8 3.2-1.2 5.5-3.6 5.5-6.8V3.6Z"/><path d="m5.6 8 1.7 1.7 3.2-3.4" stroke-linecap="round"/>';
+const INFO = 'viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="10" cy="10" r="8.5"/><path d="M10 9v5" stroke-linecap="round"/><circle cx="10" cy="6.3" r=".9" fill="currentColor" stroke="none"/>';
+const CROSS = 'viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/>';
 const COPY = 'viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/>';
 
 // Pass mailing params (recipient, campaign) on, without overriding ones the link already has, e.g. the bonus code.
@@ -212,11 +214,14 @@ function renderStart(c) {
   const btn = el('button', { className: 'cta', type: 'button', textContent: c.openText || t('open') });
   const error = el('p', { className: 'error', hidden: true, role: 'alert', textContent: t('netError') });
   const stage = el('div', { className: 'stage' }, m, btn, error);
+  const info = el('button', { className: 'info', type: 'button', ariaLabel: t('odds'), title: t('odds'), ariaHasPopup: 'dialog' }, svg(INFO));
+  info.addEventListener('click', () => openSheet(c, info));
   const hero = el('header', { className: 'hero' },
     el('h1', { textContent: c.title }),
     c.subtitle ? el('p', { className: 'sub', textContent: c.subtitle }) : null,
-    c.endsAt ? el('p', { className: 'until', textContent: t('until', { date: when(c.endsAt) }) }) : null);
+    el('div', { className: 'meta' }, c.endsAt ? el('p', { className: 'until', textContent: t('until', { date: when(c.endsAt) }) }) : null, info));
   app.replaceChildren(bar(c), el('div', { className: 'start enter' }, hero, stage, ledger(c), termsBlock(c)), foot());
+  fitChest(m);
 
   btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -235,37 +240,151 @@ function renderStart(c) {
     }
     store.set(KEY, c.bonuses[index].code);
     btn.setAttribute('aria-label', t('opening'));
-    await openSequence({ chest, art, closed, opened, stage: m }, c.bonuses[index]);
+    await openSequence({ chest, art, closed, opened }, c, index);
     renderResult(c, index, true);
   });
 }
 
-// Opening in stages: a tremor, the lid (closed -> open art), the prize rising out of the chest. Transforms and opacity only.
-async function openSequence({ chest, art, closed, opened, stage }, b) {
+// Phones: the start screen fits one screen, so the chest takes the height that is left (never cropped).
+function fitChest(m) {
+  const fit = () => {
+    if (matchMedia('(min-width: 960px)').matches) { m.style.width = ''; return; }
+    m.style.width = '';
+    const spare = window.innerHeight - document.documentElement.scrollHeight;
+    const size = Math.max(150, Math.min(m.offsetWidth + spare, Math.min(window.innerWidth * 0.84, 360)));
+    m.style.width = `${Math.floor(size)}px`;
+  };
+  fit();
+  document.fonts?.ready.then(fit); // the faces change line breaks once they load
+  addEventListener('resize', fit, { passive: true });
+}
+
+// Odds and terms on phones: a bottom sheet (touch has no hover); closes on the backdrop, Esc, a swipe down or ✕.
+function openSheet(c, opener) {
+  const close = el('button', { className: 'sheet-close', type: 'button', ariaLabel: t('close') }, svg(CROSS));
+  const panel = el('div', { className: 'sheet-panel' },
+    el('span', { className: 'grip', ariaHidden: 'true' }), close, ledger(c), termsBlock(c));
+  const sheet = el('div', { className: 'sheet', role: 'dialog', ariaModal: 'true', ariaLabel: t('odds') }, el('div', { className: 'scrim' }), panel);
+  const terms = panel.querySelector('details');
+  if (terms) terms.open = true;
+  const drawer = 'cubic-bezier(.32, .72, 0, 1)';
+  const shut = async () => {
+    removeEventListener('keydown', onKey);
+    sheet.querySelector('.scrim').animate([{ opacity: 1 }, { opacity: 0 }], { duration: reducedMotion ? 1 : 200, fill: 'forwards' });
+    await panel.animate([{ transform: getComputedStyle(panel).transform === 'none' ? 'none' : getComputedStyle(panel).transform }, { transform: 'translateY(100%)' }],
+      { duration: reducedMotion ? 1 : 240, easing: 'ease-in', fill: 'forwards' }).finished;
+    sheet.remove();
+    document.body.style.overflow = '';
+    opener.focus({ preventScroll: true });
+  };
+  const onKey = (e) => { if (e.key === 'Escape') shut(); };
+  close.addEventListener('click', shut);
+  sheet.querySelector('.scrim').addEventListener('click', shut);
+  // swipe down: the panel follows the finger, a short flick or a long drag closes it
+  let y0 = null; let t0 = 0;
+  panel.addEventListener('touchstart', (e) => { if (panel.scrollTop <= 0) { y0 = e.touches[0].clientY; t0 = performance.now(); } }, { passive: true });
+  panel.addEventListener('touchmove', (e) => { if (y0 != null) panel.style.transform = `translateY(${Math.max(0, e.touches[0].clientY - y0)}px)`; }, { passive: true });
+  panel.addEventListener('touchend', (e) => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0;
+    y0 = null;
+    if (dy > 90 || dy / (performance.now() - t0) > 0.5) shut();
+    else panel.animate([{ transform: panel.style.transform }, { transform: 'none' }], { duration: 220, easing: drawer }).finished.then(() => { panel.style.transform = ''; });
+  });
+  addEventListener('keydown', onKey);
+  document.body.style.overflow = 'hidden';
+  document.body.append(sheet);
+  if (!reducedMotion) {
+    sheet.querySelector('.scrim').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 });
+    panel.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 420, easing: drawer });
+  }
+  close.focus({ preventScroll: true });
+}
+
+// Reel filler: prizes drawn with their weights; the cards right beside the winner are other prizes, so the stop
+// reads as "just missed the neighbour". The winner's slot is fixed before the spin starts.
+const REEL_LEN = 56;
+const WIN_AT = 46;
+function reelItems(bonuses, win) {
+  const total = bonuses.reduce((s, b) => s + (b.weight || 1), 0);
+  const draw = () => { let r = Math.random() * total; const i = bonuses.findIndex((b) => (r -= b.weight || 1) < 0); return i < 0 ? bonuses.length - 1 : i; };
+  const items = Array.from({ length: REEL_LEN }, draw);
+  const others = bonuses.map((_, i) => i).filter((i) => i !== win);
+  const other = () => (others.length ? others[Math.floor(Math.random() * others.length)] : win);
+  items[WIN_AT] = win;
+  items[WIN_AT - 1] = other();
+  items[WIN_AT + 1] = other();
+  return items;
+}
+
+// Opening in stages: a tremor, the lid, then the reel accelerates and slows for ~4.6 s onto the prize the server
+// already drew (/open), overshooting or falling just short of a neighbour first. Transforms and opacity only.
+async function openSequence({ chest, art, closed, opened }, c, win) {
   const out = 'cubic-bezier(.23, 1, .32, 1)';
   chest.style.animation = 'none';
-  if (reducedMotion) {
-    closed.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' });
-    await opened.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, fill: 'forwards' }).finished;
-    await wait(250);
-    return;
+  if (!reducedMotion) {
+    await art.animate([
+      { transform: 'rotate(0)' }, { transform: 'rotate(-2.5deg)' }, { transform: 'rotate(3deg)' }, { transform: 'rotate(-3.5deg) translateY(-2px)' },
+      { transform: 'rotate(3deg)' }, { transform: 'rotate(-1.5deg)' }, { transform: 'rotate(0)' },
+    ], { duration: 640, easing: 'ease-in-out' }).finished;
+    navigator.vibrate?.(18);
   }
-  await art.animate([
-    { transform: 'rotate(0)' }, { transform: 'rotate(-2.5deg)' }, { transform: 'rotate(3deg)' }, { transform: 'rotate(-3.5deg) translateY(-2px)' },
-    { transform: 'rotate(3deg)' }, { transform: 'rotate(-1.5deg)' }, { transform: 'rotate(0)' },
-  ], { duration: 640, easing: 'ease-in-out' }).finished;
-  navigator.vibrate?.(18);
-  closed.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' });
-  opened.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 420, easing: out, fill: 'forwards' });
-  const prize = el('img', { className: 'prize-rise', src: iconFor(b), alt: '', width: 128, height: 128 });
-  stage.append(prize);
-  await wait(160);
-  await prize.animate([
-    { opacity: 0, transform: 'translateY(30%) scale(.45)' },
-    { opacity: 1, transform: 'translateY(-70%) scale(1)' },
-  ], { duration: 760, easing: out, fill: 'forwards' }).finished;
-  navigator.vibrate?.(30);
-  await wait(420);
+  closed.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reducedMotion ? 120 : 220, fill: 'forwards' });
+  await opened.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'scale(1)' }],
+    { duration: reducedMotion ? 120 : 420, easing: out, fill: 'forwards' }).finished;
+
+  const items = reelItems(c.bonuses, win);
+  const cards = items.map((i, n) => el('div', { className: n === WIN_AT ? 'card win' : 'card' }, icon(c.bonuses[i]), el('span', { textContent: c.bonuses[i].label })));
+  const strip = el('div', { className: 'strip' }, ...cards);
+  const marker = el('div', { className: 'marker' });
+  const reel = el('div', { className: 'reel' }, strip, marker);
+  const spin = el('div', { className: 'spin', ariaHidden: 'true' },
+    el('img', { className: 'spin-chest', src: IMG('chest_open'), alt: '', width: 640, height: 640 }), reel);
+  document.body.append(spin);
+  document.body.style.overflow = 'hidden';
+  document.body.classList.add('spinning');
+  const cs = getComputedStyle(reel);
+  const card = parseFloat(cs.getPropertyValue('--card'));
+  const pitch = card + parseFloat(cs.getPropertyValue('--gap'));
+  const at = (pos) => `translateX(${-(pos * pitch + card / 2)}px)`; // card `pos` centred under the marker
+
+  if (reducedMotion) {
+    strip.style.transform = at(WIN_AT);
+    spin.classList.add('landed');
+    await spin.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 }).finished;
+    await wait(700);
+  } else {
+    strip.style.transform = at(2);
+    await spin.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: out }).finished;
+    // near miss: either past the winner into the next card and back, or nearly stopping on the one before it
+    const past = Math.random() < 0.5;
+    const miss = past ? WIN_AT + 0.36 : WIN_AT - 0.42;
+    const run = strip.animate([
+      { transform: at(2), easing: 'cubic-bezier(.3, 0, .12, 1)' },
+      { transform: at(miss), offset: 0.86, easing: past ? 'cubic-bezier(.45, 0, .2, 1)' : 'cubic-bezier(.55, 0, .45, 1)' },
+      { transform: at(WIN_AT) },
+    ], { duration: 4600, fill: 'forwards' });
+    // ticks: the marker nods each time a card edge passes it (visual only)
+    let last = -1;
+    const tick = () => {
+      if (run.playState !== 'running') return;
+      const x = new DOMMatrixReadOnly(getComputedStyle(strip).transform).m41;
+      const passed = Math.floor((-x - card / 2 + pitch / 2) / pitch);
+      if (passed !== last) { last = passed; marker.animate([{ transform: 'translateX(-50%) scaleY(.82)' }, { transform: 'translateX(-50%)' }], { duration: 140, easing: 'ease-out' }); }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    await run.finished;
+    strip.style.transform = at(WIN_AT);
+    run.cancel();
+    spin.classList.add('landed');
+    navigator.vibrate?.(35);
+    await wait(1300);
+  }
+  await spin.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reducedMotion ? 120 : 260, fill: 'forwards' }).finished;
+  spin.remove();
+  document.body.classList.remove('spinning');
+  document.body.style.overflow = '';
 }
 
 // the serial number resolves sign by sign, like a counter settling
