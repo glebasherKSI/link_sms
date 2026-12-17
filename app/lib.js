@@ -204,6 +204,11 @@ function validateCampaign(input, slug, projects = {}) {
   };
   // made in Графика: the admin shows it read-only
   if (o.grafikaId) campaign.grafikaId = String(o.grafikaId).slice(0, 40);
+  // end of the offer (ISO): after it the landing says "offer ended" and the server stops draws and claims
+  if (o.endsAt != null && o.endsAt !== '') {
+    if (!Number.isFinite(Date.parse(o.endsAt))) errors.push('Срок акции: дата и время в формате ISO');
+    else campaign.endsAt = new Date(o.endsAt).toISOString();
+  }
   return { campaign, errors };
 }
 
@@ -740,7 +745,7 @@ function chestVersions(slug, body) {
   const langs = Object.keys(given).filter((l) => LANG_DEFAULTS[l]);
   if (!langs.length) errors.push('Заполните тексты лендинга хотя бы на одном языке');
   const common = {
-    grafikaId: o.grafikaId, bonuses: o.bonuses, utmSource: o.utmSource, utmMedium: o.utmMedium, utmCampaign: o.utmCampaign,
+    grafikaId: o.grafikaId, endsAt: o.endsAt, bonuses: o.bonuses, utmSource: o.utmSource, utmMedium: o.utmMedium, utmCampaign: o.utmCampaign,
     accent: o.accent, bg: o.bg, logo: o.logo, background: o.background, active: true,
   };
   const versions = projects.flatMap((project) => {
@@ -749,6 +754,9 @@ function chestVersions(slug, body) {
   });
   return { versions, errors };
 }
+
+// The offer is over: the landing shows "ended", draws and claims are refused
+const offerEnded = (c, now = Date.now()) => !!c.endsAt && Date.parse(c.endsAt) <= now;
 
 // Opens and claims of a chest campaign from the draws rows ([{ grp, day, code, opens, claims }]):
 // totals, per project, per bonus slot (the bonus list of the lead version) and per day for the last `days` days.
@@ -784,4 +792,4 @@ function chestOpens(rows, groups, days, now = new Date()) {
 const grafikaLinkOf = (links, grafikaId, project) =>
   grafikaId ? Object.values(links).find((l) => l.grafikaId === grafikaId && l.project === project) : undefined;
 
-module.exports = { chestVersions, chestOpens, BONUS_TYPES, countryCounts, serviceAllowed, grafikaLinkOf, fetchAllVisits, slugOfVisit, validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { offerEnded, chestVersions, chestOpens, BONUS_TYPES, countryCounts, serviceAllowed, grafikaLinkOf, fetchAllVisits, slugOfVisit, validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

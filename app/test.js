@@ -458,3 +458,46 @@ test('service token: chest routes by pattern, nothing else under them', () => {
   assert.strictEqual(serviceAllowed('PUT', '/api/chest-campaigns/../campaigns/x', ok, token), false);
   assert.strictEqual(serviceAllowed('PUT', '/api/campaigns/ny-rox', ok, token), false);
 });
+
+test('offer end: after endsAt the landing says ended, the server refuses draws and claims', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { spawn } = require('node:child_process');
+  const { offerEnded } = require('./lib');
+  assert.strictEqual(offerEnded({}), false);
+  assert.strictEqual(offerEnded({ endsAt: '2026-12-17T10:00:00.000Z' }, Date.parse('2026-12-17T09:59:00Z')), false);
+  assert.strictEqual(offerEnded({ endsAt: '2026-12-17T10:00:00.000Z' }, Date.parse('2026-12-17T10:00:00Z')), true);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-'));
+  fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify({ rox: { id: 'rox', name: 'Rox', template: 'https://rox.example/?c={code}' } }));
+  const port = 3900 + Math.floor(Math.random() * 90);
+  const token = 't'.repeat(32);
+  const srv = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
+    env: { ...process.env, PORT: String(port), ADMIN_PASS: 'test-admin-pass', GRAFIKA_TOKEN: token, DATA_DIR: dir, SHLINK_URL: '', SHLINK_API_KEY: '' },
+    stdio: 'ignore',
+  });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    for (let i = 0; i < 50; i++) { try { await fetch(`${base}/healthz`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+    const put = (endsAt) => fetch(`${base}/api/chest-campaigns/ny`, {
+      method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grafikaId: 1, projects: ['rox'], endsAt, langs: { en: { title: 'Chest' } },
+        bonuses: [{ code: 'A1', label: 'a', type: 'fs', value: '1' }, { code: 'B2', label: 'b', type: 'money', value: '€5' }] }),
+    });
+    assert.strictEqual((await put(new Date(Date.now() + 3600e3).toISOString())).status, 200);
+    assert.strictEqual((await fetch(`${base}/api/public/ny-rox/open?r=abc`, { method: 'POST' })).status, 200);
+    assert.strictEqual((await fetch(`${base}/api/public/ny-rox/claim?r=abc`, { method: 'POST' })).status, 204);
+    assert.strictEqual((await put(new Date(Date.now() - 1000).toISOString())).status, 200); // shortened after sending
+    const pub = await (await fetch(`${base}/api/public/ny-rox`)).json();
+    assert.strictEqual(pub.ended, true);
+    assert.strictEqual(pub.bonuses, undefined); // no prizes on an ended landing
+    assert.strictEqual((await fetch(`${base}/api/public/ny-rox/open?r=new`, { method: 'POST' })).status, 410);
+    assert.strictEqual((await fetch(`${base}/api/public/ny-rox/claim?r=abc`, { method: 'POST' })).status, 410);
+    assert.strictEqual((await fetch(`${base}/c/ny-rox`)).status, 200); // the page itself stays: it shows "ended", not 404
+  } finally {
+    srv.kill();
+    await new Promise((r) => setTimeout(r, 200));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

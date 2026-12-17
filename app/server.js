@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {
-  chestVersions, chestOpens, countryCounts, serviceAllowed, grafikaLinkOf, COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
+  offerEnded, chestVersions, chestOpens, countryCounts, serviceAllowed, grafikaLinkOf, COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   fetchAllVisits, validateLink, allVisitCounts, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 const { openDraws } = require('./draws');
@@ -572,6 +572,13 @@ const server = http.createServer(async (req, res) => {
       const c = pickVersion(linked, versionsOf(linked), req.headers['accept-language'], new URL(req.url, 'http://x').searchParams.get('lang'));
       const { shortUrl, project, utmSource, utmMedium, utmCampaign, grafikaId, ...rest } = c;
       const live = new Set(versionsOf(linked).filter((v) => v.active).map((v) => v.lang || 'ru'));
+      // the offer is over: the look and the texts stay, the chest and its prizes go
+      if (offerEnded(c)) {
+        return send(res, 200, {
+          ended: true, slug: c.slug, lang: c.lang, title: c.title, endsAt: c.endsAt, background: c.background,
+          ...themeOf(c, projects[project]), langs: Object.keys(LANG_DEFAULTS).filter((l) => live.has(l)),
+        });
+      }
       return send(res, 200, {
         ...rest,
         ...themeOf(c, projects[project]),
@@ -585,6 +592,7 @@ const server = http.createServer(async (req, res) => {
     m = pathname.match(/^\/api\/public\/([a-z0-9-]+)\/claim$/);
     if (m && req.method === 'POST') {
       const c = campaigns[m[1]];
+      if (c && offerEnded(c)) return send(res, 410, { error: 'ended' });
       const who = c && recipientOf(req);
       if (who) draws.claim(`${groupOf(c)}:${who}`);
       res.writeHead(204, { 'Cache-Control': 'no-store' });
@@ -597,6 +605,7 @@ const server = http.createServer(async (req, res) => {
     if (m && req.method === 'POST') {
       const c = campaigns[m[1]];
       if (!c || !c.active) return send(res, 404, { error: 'not found' });
+      if (offerEnded(c)) return send(res, 410, { error: 'ended' });
       let who = recipientOf(req);
       if (!who) {
         const id = crypto.randomUUID();

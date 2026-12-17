@@ -17,25 +17,25 @@ const I18N = {
     openChest: 'Открыть сундук', mayDrop: 'Что может выпасть', prizesInfo: 'Призы и шансы', close: 'Закрыть', chance: 'шанс',
     youGot: 'Вам выпало', yours: 'Ваш бонус', claim: 'Забрать бонус', terms: 'Условия акции',
     foot: '18+ · Играйте ответственно', opening: 'Открываем…', code: 'Промокод', copy: 'копировать', copied: 'скопировано ✓',
-    reserved: 'Бонус закреплён за вами', vpn: 'Сайт не открывается? Включите VPN и нажмите кнопку ещё раз — промокод сохранится.', unavailable: 'Акция недоступна', error: 'Не получилось открыть, попробуйте ещё раз',
+    reserved: 'Бонус закреплён за вами', vpn: 'Сайт не открывается? Включите VPN и нажмите кнопку ещё раз — промокод сохранится.', ended: 'Акция закончилась', endedText: 'Спасибо, что заглянули. Новые подарки — в следующих рассылках.', unavailable: 'Акция недоступна', error: 'Не получилось открыть, попробуйте ещё раз',
   },
   en: {
     openChest: 'Open the chest', mayDrop: 'What you can win', prizesInfo: 'Prizes and odds', close: 'Close', chance: 'chance',
     youGot: 'You got', yours: 'Your bonus', claim: 'Claim bonus', terms: 'Terms and conditions',
     foot: '18+ · Play responsibly', opening: 'Opening…', code: 'Promo code', copy: 'copy', copied: 'copied ✓',
-    reserved: 'This bonus is reserved for you', vpn: 'Site not opening? Turn on a VPN and tap the button again — your promo code is saved.', unavailable: 'This offer is not available', error: 'Couldn’t open the chest, please try again',
+    reserved: 'This bonus is reserved for you', vpn: 'Site not opening? Turn on a VPN and tap the button again — your promo code is saved.', ended: 'This offer has ended', endedText: 'Thanks for stopping by. New gifts are on the way in our next messages.', unavailable: 'This offer is not available', error: 'Couldn’t open the chest, please try again',
   },
   pt: {
     openChest: 'Abrir o baú', mayDrop: 'O que pode sair', prizesInfo: 'Prêmios e chances', close: 'Fechar', chance: 'chance',
     youGot: 'Você ganhou', yours: 'Seu bônus', claim: 'Resgatar bônus', terms: 'Termos e condições',
     foot: '18+ · Jogue com responsabilidade', opening: 'Abrindo…', code: 'Código promocional', copy: 'copiar', copied: 'copiado ✓',
-    reserved: 'Este bônus está reservado para você', vpn: 'O site não abre? Ative uma VPN e toque no botão novamente — seu código fica salvo.', unavailable: 'Oferta indisponível', error: 'Não foi possível abrir, tente novamente',
+    reserved: 'Este bônus está reservado para você', vpn: 'O site não abre? Ative uma VPN e toque no botão novamente — seu código fica salvo.', ended: 'Esta promoção terminou', endedText: 'Obrigado pela visita. Novos presentes chegam nas próximas mensagens.', unavailable: 'Oferta indisponível', error: 'Não foi possível abrir, tente novamente',
   },
   de: {
     openChest: 'Truhe öffnen', mayDrop: 'Das kannst du gewinnen', prizesInfo: 'Preise und Chancen', close: 'Schließen', chance: 'Chance',
     youGot: 'Du hast gewonnen', yours: 'Dein Bonus', claim: 'Bonus holen', terms: 'Teilnahmebedingungen',
     foot: '18+ · Spiele verantwortungsbewusst', opening: 'Wird geöffnet…', code: 'Promocode', copy: 'kopieren', copied: 'kopiert ✓',
-    reserved: 'Dieser Bonus ist für dich reserviert', vpn: 'Seite lädt nicht? Aktiviere ein VPN und tippe erneut auf den Button – dein Promocode bleibt gespeichert.', unavailable: 'Dieses Angebot ist nicht verfügbar', error: 'Öffnen fehlgeschlagen, bitte versuche es erneut',
+    reserved: 'Dieser Bonus ist für dich reserviert', vpn: 'Seite lädt nicht? Aktiviere ein VPN und tippe erneut auf den Button – dein Promocode bleibt gespeichert.', ended: 'Diese Aktion ist beendet', endedText: 'Danke fürs Vorbeischauen. Neue Geschenke kommen mit den nächsten Nachrichten.', unavailable: 'Dieses Angebot ist nicht verfügbar', error: 'Öffnen fehlgeschlagen, bitte versuche es erneut',
   },
 };
 // before the campaign is loaded (e.g. "not available") the phone language is the best guess
@@ -122,6 +122,7 @@ fetch(`/api/public/${encodeURIComponent(slug)}${forcedLang ? `?lang=${encodeURIC
 
 function render(c) {
   t = I18N[c.lang] || I18N.ru;
+  if (c.ended) return renderEnded(c);
   document.documentElement.lang = c.lang === 'pt' ? 'pt-BR' : c.lang || 'ru';
   document.title = c.title;
   const root = document.documentElement.style;
@@ -145,6 +146,7 @@ function render(c) {
       // the server draws and remembers the prize for this recipient; r comes from the mailing link
       const r = new URLSearchParams(location.search).get('r');
       const res = await fetch(`/api/public/${encodeURIComponent(c.slug)}/open${r ? `?r=${encodeURIComponent(r)}` : ''}`, { method: 'POST' });
+      if (res.status === 410) return renderEnded(c); // ended while the page was open
       if (!res.ok) throw new Error(String(res.status));
       const { index } = await res.json();
       if (!c.bonuses[index]) throw new Error('bad index');
@@ -165,13 +167,7 @@ function render(c) {
     open, error);
 
   // language switch: a link per language version, other params (r, utm) kept; the prize stays the same
-  const langs = (c.langs || []).length > 1 ? el('nav', { className: 'langs', ariaLabel: 'Language' }, ...c.langs.map((l) => {
-    const u = new URL(location.href);
-    u.searchParams.set('lang', l);
-    const a = el('a', { href: u.pathname + u.search, textContent: l.toUpperCase(), lang: l });
-    if (l === c.lang) a.setAttribute('aria-current', 'true');
-    return a;
-  })) : null;
+  const langs = langSwitch(c);
 
   app.replaceChildren(...[
     c.logo || langs ? el('div', { className: 'top' }, el('span'), c.logo ? el('img', { className: 'logo', src: c.logo, alt: '' }) : el('span'), langs || el('span')) : null,
@@ -187,6 +183,40 @@ function render(c) {
   try { saved = localStorage.getItem(KEY); } catch { /* private mode */ }
   const i = c.bonuses.findIndex((b) => b.code === saved);
   if (i >= 0) openChest(c, i, false);
+}
+
+// The offer is over: same look and title, a short note instead of the chest; a kept prize is forgotten.
+function renderEnded(c) {
+  try { localStorage.removeItem(KEY); } catch { /* private mode */ }
+  document.title = c.title;
+  const root = document.documentElement.style;
+  root.setProperty('--accent', c.accent);
+  root.setProperty('--bg', c.bg);
+  if (c.background) {
+    document.body.classList.add('has-image');
+    document.body.style.backgroundImage = `url("${c.background}")`;
+  }
+  app.replaceChildren(...[
+    langSwitch(c) ? el('div', { className: 'top' }, el('span'), c.logo ? el('img', { className: 'logo', src: c.logo, alt: '' }) : el('span'), langSwitch(c)) : null,
+    el('header', { className: 'hero' }, el('h1', { textContent: c.title })),
+    el('section', { className: 'chest ended' },
+      el('img', { className: 'ended-art', src: '/static/img/coin_fs.webp', alt: '' }),
+      el('h2', { textContent: t.ended }),
+      el('p', { textContent: t.endedText })),
+    el('p', { className: 'foot', textContent: t.foot }),
+  ].filter(Boolean));
+}
+
+// language switch: a link per language version, other params (r, utm) kept
+function langSwitch(c) {
+  if ((c.langs || []).length < 2) return null;
+  return el('nav', { className: 'langs', ariaLabel: 'Language' }, ...c.langs.map((l) => {
+    const u = new URL(location.href);
+    u.searchParams.set('lang', l);
+    const a = el('a', { href: u.pathname + u.search, textContent: l.toUpperCase(), lang: l });
+    if (l === c.lang) a.setAttribute('aria-current', 'true');
+    return a;
+  }));
 }
 
 // Bottom sheet with every prize and its chance; closes on ✕, the backdrop, a swipe down or Esc.
