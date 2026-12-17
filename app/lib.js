@@ -16,6 +16,7 @@ const LANG_DEFAULTS = {
   de: { openText: 'Truhe öffnen', buttonText: 'Bonus holen' },
 };
 const MAX_IMG = 1_500_000; // base64 length, ~1.1 MB file
+const BONUS_TYPES = ['fs', 'percent', 'money'];
 
 function httpUrl(v) {
   try {
@@ -150,11 +151,18 @@ function validateCampaign(input, slug, projects = {}) {
     // own link wins; otherwise the link is built from the project template
     const url = typeof b.url === 'string' && b.url.trim() ? httpUrl(b.url.trim()) : '';
     if (url === null) errors.push(`${n}: своя ссылка должна начинаться с http:// или https://`);
-    const target = url || (template && CODE.test(code) ? buildUrl(template, code, utm) : '');
+    const own = typeof b.utmContent === 'string' && b.utmContent.trim() ? { utm_content: b.utmContent.trim().slice(0, 100) } : {};
+    const target = url || (template && CODE.test(code) ? buildUrl(template, code, { ...utm, ...own }) : '');
     if (!target && url !== null && !(project && !template)) errors.push(`${n}: выберите проект кампании или укажите свою ссылку`);
     if (b.color && !COLOR.test(b.color)) errors.push(`${n}: цвет в формате #rrggbb`);
+    // bonus kind from Графика: only the landing icon and text depend on it, the link is the same
+    const type = BONUS_TYPES.includes(b.type) ? b.type : '';
+    if (b.type && !type) errors.push(`${n}: тип — ${BONUS_TYPES.join(', ')}`);
     return {
       code,
+      type,
+      value: text(b, 'value', 20, `${n}: значение`),
+      utmContent: text(b, 'utmContent', 100, `${n}: utm_content`),
       weight: Number.isInteger(weight) ? weight : 1,
       color: b.color || '',
       label: text(b, 'label', 40, `${n}: название`, { required: true }),
@@ -194,6 +202,8 @@ function validateCampaign(input, slug, projects = {}) {
     logo: image(o, 'logo', 'Логотип'),
     bonuses,
   };
+  // made in Графика: the admin shows it read-only
+  if (o.grafikaId) campaign.grafikaId = String(o.grafikaId).slice(0, 40);
   return { campaign, errors };
 }
 
@@ -698,9 +708,12 @@ const SERVICE_ROUTES = [
   ['GET', '/api/links'],
   ['POST', '/api/links/bulk'],
   ['POST', '/api/analytics'],
+  ['PUT', /^\/api\/chest-campaigns\/[a-z0-9-]+$/],
+  ['GET', /^\/api\/chest-campaigns\/[a-z0-9-]+\/opens$/],
 ];
 function serviceAllowed(method, pathname, header, token) {
-  if (!token || token.length < 24 || !SERVICE_ROUTES.some(([m, p]) => m === method && p === pathname)) return false;
+  const fits = (p) => (typeof p === 'string' ? p === pathname : p.test(pathname));
+  if (!token || token.length < 24 || !SERVICE_ROUTES.some(([m, p]) => m === method && fits(p))) return false;
   const got = String(header || '');
   if (!got.startsWith('Bearer ')) return false;
   const a = crypto.createHash('sha256').update(got.slice(7)).digest();
@@ -708,8 +721,67 @@ function serviceAllowed(method, pathname, header, token) {
   return crypto.timingSafeEqual(a, b);
 }
 
+// ---------- chests from Графика ----------
+
+// Графика's chest campaign -> the landing versions to save: one landing per project ("<slug>-<project>"),
+// a version per language in its group; the first language is the lead and gets the base address.
+// body: { grafikaId, projects: [id], langs: { ru: { title, subtitle, openText, buttonText, terms } }, bonuses,
+//         utmSource, utmMedium, utmCampaign, accent, bg, logo, background }
+function chestVersions(slug, body) {
+  const errors = [];
+  const o = body && typeof body === 'object' ? body : {};
+  if (!SLUG.test(slug || '')) errors.push('Адрес лендинга: латиница в нижнем регистре, цифры, дефис');
+  if (!o.grafikaId) errors.push('Нет id кампании Графики');
+  const projects = [...new Set(Array.isArray(o.projects) ? o.projects.map(String) : [])];
+  if (!projects.length) errors.push('Выберите хотя бы один проект');
+  const given = o.langs && typeof o.langs === 'object' ? o.langs : {};
+  const unknown = Object.keys(given).filter((l) => !LANG_DEFAULTS[l]);
+  if (unknown.length) errors.push(`Лендинг не поддерживает языки: ${unknown.join(', ')} (есть ${Object.keys(LANG_DEFAULTS).join(', ')})`);
+  const langs = Object.keys(given).filter((l) => LANG_DEFAULTS[l]);
+  if (!langs.length) errors.push('Заполните тексты лендинга хотя бы на одном языке');
+  const common = {
+    grafikaId: o.grafikaId, bonuses: o.bonuses, utmSource: o.utmSource, utmMedium: o.utmMedium, utmCampaign: o.utmCampaign,
+    accent: o.accent, bg: o.bg, logo: o.logo, background: o.background, active: true,
+  };
+  const versions = projects.flatMap((project) => {
+    const base = `${slug}-${project}`;
+    return langs.map((lang, i) => ({ slug: i ? `${base}-${lang}` : base, body: { ...common, ...given[lang], lang, group: base, project } }));
+  });
+  return { versions, errors };
+}
+
+// Opens and claims of a chest campaign from the draws rows ([{ grp, day, code, opens, claims }]):
+// totals, per project, per bonus slot (the bonus list of the lead version) and per day for the last `days` days.
+function chestOpens(rows, groups, days, now = new Date()) {
+  const totals = { opens: 0, claims: 0 };
+  const byProject = {};
+  const byDay = {};
+  const lead = Object.values(groups)[0]?.bonuses || [];
+  const bonuses = lead.map((b) => ({ code: b.code, label: b.label, type: b.type || '', value: b.value || '', opens: 0, claims: 0 }));
+  for (const r of rows) {
+    const g = groups[r.grp];
+    if (!g) continue;
+    totals.opens += r.opens;
+    totals.claims += r.claims;
+    const p = (byProject[g.project] ||= { opens: 0, claims: 0 });
+    p.opens += r.opens;
+    p.claims += r.claims;
+    const d = (byDay[r.day] ||= { opens: 0, claims: 0 });
+    d.opens += r.opens;
+    d.claims += r.claims;
+    const b = bonuses.find((x) => x.code === r.code);
+    if (b) { b.opens += r.opens; b.claims += r.claims; }
+  }
+  const daily = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const date = new Date(now.getTime() - i * 86400000).toISOString().slice(0, 10);
+    daily.push({ date, ...(byDay[date] || { opens: 0, claims: 0 }) });
+  }
+  return { totals, byProject, bonuses, daily };
+}
+
 // The link Графика already made for this campaign and project: a repeated call updates it instead of adding a copy.
 const grafikaLinkOf = (links, grafikaId, project) =>
   grafikaId ? Object.values(links).find((l) => l.grafikaId === grafikaId && l.project === project) : undefined;
 
-module.exports = { countryCounts, serviceAllowed, grafikaLinkOf, fetchAllVisits, slugOfVisit, validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };
+module.exports = { chestVersions, chestOpens, BONUS_TYPES, countryCounts, serviceAllowed, grafikaLinkOf, fetchAllVisits, slugOfVisit, validateLink, allVisitCounts, COUNTRY_COLUMN, projectCountryPairs, parseCsv, encodeDataset, describeColumns, matchRows, cell, OPS, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, osOf, bonusSlug, usedSlugs, upsertShortUrl, visitCount };

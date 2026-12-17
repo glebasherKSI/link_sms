@@ -1739,3 +1739,6 @@ $('#addProject').addEventListener('click', () => {
 });
 
 load();
+// chests are set up in Графика now: the admin opens on plain links
+showTab('links');
+loadLinks();

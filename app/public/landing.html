@@ -18,6 +18,13 @@
       var(--bg);
     background-attachment: fixed; }
   body.has-image { background: var(--bg) center / cover no-repeat fixed; }
+  /* New Year: slow snow behind the content; one 200px tile moved by its own height loops seamlessly */
+  body::before { content: ''; position: fixed; inset: -200px 0 0; z-index: -1; pointer-events: none; opacity: .5;
+    background: radial-gradient(2px 2px at 24px 30px, #fff 50%, transparent), radial-gradient(1.5px 1.5px at 92px 122px, #fff 50%, transparent),
+      radial-gradient(2.5px 2.5px at 158px 64px, #ffffffd0 50%, transparent), radial-gradient(1.5px 1.5px at 58px 176px, #fff 50%, transparent),
+      radial-gradient(1px 1px at 130px 12px, #fff 50%, transparent);
+    background-size: 200px 200px; animation: snow 16s linear infinite; }
+  @keyframes snow { to { translate: 0 200px; } }
   [hidden] { display: none !important; }
   :is(button, a, summary):focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 

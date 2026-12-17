@@ -381,3 +381,80 @@ test('Графика links: found by campaign and project, so a repeat updates i
   assert.strictEqual(grafikaLinkOf(links, '8', 'jet'), undefined);
   assert.strictEqual(grafikaLinkOf(links, '', 'jet'), undefined);
 });
+
+test('chests from Графика: a landing per project, language versions in its group, lead first', () => {
+  const { chestVersions } = require('./lib');
+  const body = { grafikaId: 7, projects: ['rox', 'izzi'], langs: { ru: { title: 'Сундук' }, de: { title: 'Truhe' } }, bonuses: [] };
+  const { versions, errors } = chestVersions('ny', body);
+  assert.deepStrictEqual(errors, []);
+  assert.deepStrictEqual(versions.map((v) => [v.slug, v.body.group, v.body.lang, v.body.project]), [
+    ['ny-rox', 'ny-rox', 'ru', 'rox'], ['ny-rox-de', 'ny-rox', 'de', 'rox'], ['ny-izzi', 'ny-izzi', 'ru', 'izzi'], ['ny-izzi-de', 'ny-izzi', 'de', 'izzi']]);
+  assert.strictEqual(versions[1].body.title, 'Truhe');
+  assert.strictEqual(chestVersions('ny', { ...body, langs: { xx: {} } }).errors.length, 2); // unknown language, none left
+  assert.strictEqual(chestVersions('NY', { projects: [], langs: {} }).errors.length, 4);
+});
+
+test('chest bonus: type and value kept, own utm_content per bonus, Графика id', () => {
+  const projects = { rox: { template: 'https://rox.example/?promo={code}' } };
+  const { campaign, errors } = validateCampaign({
+    grafikaId: 5, project: 'rox', title: 'T', utmSource: 'sms', utmContent: 'x',
+    bonuses: [{ code: 'FS100', label: '100 FS', type: 'fs', value: '100', utmContent: 'ny_fs' }, { code: 'P150', label: '150%', type: 'percent', value: '150' }],
+  }, 'ny-rox', projects);
+  assert.deepStrictEqual(errors, []);
+  assert.strictEqual(campaign.grafikaId, '5');
+  assert.strictEqual(campaign.bonuses[0].type, 'fs');
+  assert.strictEqual(campaign.bonuses[0].value, '100');
+  assert.match(campaign.bonuses[0].target, /utm_content=ny_fs/);
+  assert.match(campaign.bonuses[1].target, /utm_content=p150/); // no own one: the promo code
+  assert.strictEqual(validateCampaign({ title: 'T', bonuses: [{ code: 'A', label: 'a', type: 'gold', url: 'https://x' }, { code: 'B', label: 'b', url: 'https://x' }] }, 'abc').errors.length, 1);
+});
+
+test('chest opens: totals, per project, per bonus and per day from draws rows', () => {
+  const { chestOpens } = require('./lib');
+  const groups = { 'ny-rox': { project: 'rox', bonuses: [{ code: 'FS100', label: '100 FS', type: 'fs', value: '100' }, { code: 'P150', label: '150%' }] }, 'ny-izzi': { project: 'izzi', bonuses: [] } };
+  const rows = [
+    { grp: 'ny-rox', day: '2026-12-17', code: 'FS100', opens: 3, claims: 2 },
+    { grp: 'ny-izzi', day: '2026-12-16', code: 'P150', opens: 1, claims: 0 },
+    { grp: 'other', day: '2026-12-17', code: 'FS100', opens: 9, claims: 9 },
+  ];
+  const out = chestOpens(rows, groups, 2, new Date('2026-12-17T10:00:00Z'));
+  assert.deepStrictEqual(out.totals, { opens: 4, claims: 2 });
+  assert.deepStrictEqual(out.byProject, { rox: { opens: 3, claims: 2 }, izzi: { opens: 1, claims: 0 } });
+  assert.deepStrictEqual(out.bonuses.map((b) => [b.code, b.opens, b.claims, b.type]), [['FS100', 3, 2, 'fs'], ['P150', 1, 0, '']]);
+  assert.deepStrictEqual(out.daily, [{ date: '2026-12-16', opens: 1, claims: 0 }, { date: '2026-12-17', opens: 3, claims: 2 }]);
+});
+
+test('draws: group from the key, claim once, stats by day and code', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { DatabaseSync } = require('node:sqlite');
+  const { openDraws } = require('./draws');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'draws-'));
+  const file = path.join(dir, 'draws.sqlite');
+  const old = new DatabaseSync(file); // a store from before the group column
+  old.exec("CREATE TABLE draws (key TEXT PRIMARY KEY, code TEXT NOT NULL, at TEXT NOT NULL); INSERT INTO draws VALUES ('ny-rox:r:abc', 'FS100', '2026-12-16T10:00:00.000Z')");
+  old.close();
+  const d = openDraws(file);
+  d.set('ny-rox:c:x', 'P150');
+  assert.strictEqual(d.claim('ny-rox:r:abc'), true);
+  assert.strictEqual(d.claim('ny-rox:r:abc'), false); // second press is not a second claim
+  assert.strictEqual(d.claim('ny-rox:r:nobody'), false);
+  const stats = d.stats(['ny-rox'], '2026-12-01');
+  assert.deepStrictEqual(stats.find((r) => r.code === 'FS100'), { grp: 'ny-rox', day: '2026-12-16', code: 'FS100', opens: 1, claims: 1 });
+  assert.strictEqual(stats.find((r) => r.code === 'P150').claims, 0);
+  d.set('ny-rox:r:abc', 'P150'); // redraw drops the claim of the old prize
+  assert.strictEqual(d.stats(['ny-rox'], '2026-12-01').reduce((n, r) => n + r.claims, 0), 0);
+  d.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('service token: chest routes by pattern, nothing else under them', () => {
+  const token = 'x'.repeat(32);
+  const ok = `Bearer ${token}`;
+  assert.strictEqual(serviceAllowed('PUT', '/api/chest-campaigns/ny-2027', ok, token), true);
+  assert.strictEqual(serviceAllowed('GET', '/api/chest-campaigns/ny-2027/opens', ok, token), true);
+  assert.strictEqual(serviceAllowed('DELETE', '/api/chest-campaigns/ny-2027', ok, token), false);
+  assert.strictEqual(serviceAllowed('PUT', '/api/chest-campaigns/../campaigns/x', ok, token), false);
+  assert.strictEqual(serviceAllowed('PUT', '/api/campaigns/ny-rox', ok, token), false);
+});

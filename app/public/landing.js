@@ -70,29 +70,16 @@ const ICONS = {
     <path d='M32 4l6 7 9-2 2 9 8 5-4 8 4 8-8 5-2 9-9-2-6 7-6-7-9 2-2-9-8-5 4-8-4-8 8-5 2-9 9 2z' fill='url(#p)' stroke='#fff' stroke-opacity='.6' stroke-width='1.5'/>
     <text x='32' y='42' text-anchor='middle' font-family='Arial Black,Arial,sans-serif' font-weight='900' font-size='26' fill='#fff'>%</text>`),
 };
-const iconFor = (b) => b.image || ICONS[
-  /фрис|спин|spin|giro|rodada|freispiel|\bfs\b/i.test(b.label) ? 'spins'
+// the bonus type from Графика decides; older campaigns are guessed from the label
+const TYPE_ICON = { fs: 'spins', percent: 'percent', money: 'coins' };
+const iconFor = (b) => b.image || ICONS[TYPE_ICON[b.type]
+  || (/фрис|спин|spin|giro|rodada|freispiel|\bfs\b/i.test(b.label) ? 'spins'
     : /%|депоз|deposit|depósito/i.test(b.label) ? 'percent'
-      : /кэшб|кешб|cash|reembolso|€|\$|₽|руб|eur|usd|деньг|бал/i.test(b.label) ? 'coins' : 'gift'];
+      : /кэшб|кешб|cash|reembolso|€|\$|₽|руб|eur|usd|деньг|бал/i.test(b.label) ? 'coins' : 'gift')];
 
-// ---- chest pictures (public/img): a closed and an open picture per colour; each visitor gets one colour at random ----
+// ---- chest pictures (public/img): one New Year chest, closed and open; c — the glow behind it (its crimson lacquer) ----
 const IMG = (name) => `/static/img/${name}.webp`;
-const CHESTS = [
-  { closed: 'chest_50', open: 'chest_open_base_purple', c: '#8b5cf6' },
-  { closed: 'chest_100', open: 'chest_open_base_green', c: '#22c55e' },
-  { closed: 'chest_150', open: 'chest_open_base', c: '#e0307a' },
-];
-// the same colour on every visit from this phone, like the prize
-const CHEST = (() => {
-  const key = `chest:${slug}`;
-  try {
-    const kept = CHESTS.find((x) => x.closed === localStorage.getItem(key));
-    if (kept) return kept;
-  } catch { /* private mode */ }
-  const pick = CHESTS[Math.floor(Math.random() * CHESTS.length)];
-  try { localStorage.setItem(key, pick.closed); } catch { /* private mode */ }
-  return pick;
-})();
+const CHEST = { closed: 'chest_closed', open: 'chest_open', c: '#d6286e' };
 const star = (x, y, r) => `<path d="M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z"/>`;
 const SPARKS = `<svg viewBox="0 0 160 160" aria-hidden="true"><g class="spark" fill="#fff">${star(16, 34, 6)}${star(146, 26, 5)}${star(150, 100, 4)}${star(10, 108, 3.5)}</g></svg>`;
 
@@ -144,7 +131,8 @@ function render(c) {
     document.body.classList.add('has-image');
     document.body.style.backgroundImage = `url("${c.background}")`;
   }
-  c.bonuses.forEach((b, i) => { b.color ||= PALETTE[i % PALETTE.length]; b.weight ||= 1; });
+  // prizes from Графика (they have a type) take the campaign accent: one palette with the chest; older ones keep the rainbow
+  c.bonuses.forEach((b, i) => { b.color ||= b.type ? c.accent : PALETTE[i % PALETTE.length]; b.weight ||= 1; });
   const total = c.bonuses.reduce((s, b) => s + b.weight, 0);
   const chance = (b) => `${Math.round((b.weight / total) * 100)}%`;
 
@@ -285,6 +273,11 @@ function showResult(c, stage, wrap, b, animate) {
     try { await navigator.clipboard.writeText(b.code); code.lastChild.textContent = t.copied; } catch { /* clipboard blocked */ }
   });
   const cta = el('a', { className: 'cta', href: goUrl(b), textContent: c.buttonText || t.claim });
+  // counted as "claimed" for the report; a beacon survives the page leaving for the casino
+  cta.addEventListener('click', () => {
+    const r = new URLSearchParams(location.search).get('r');
+    navigator.sendBeacon?.(`/api/public/${encodeURIComponent(c.slug)}/claim${r ? `?r=${encodeURIComponent(r)}` : ''}`);
+  });
   wrap.append(
     el('div', { className: 'prize' }, el('img', { src: iconFor(b), alt: '' })),
     el('div', { className: 'reveal' },

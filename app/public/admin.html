@@ -306,15 +306,16 @@
 <header class="topbar">
   <div class="brand"><span class="logo" aria-hidden="true">g</span>gotzy.link <small>админка</small></div>
   <nav class="tabs" aria-label="Разделы">
-    <div class="tab-menu">
-      <button type="button" id="tabCampaigns" aria-current="true" aria-haspopup="true">Кампании <span aria-hidden="true">▾</span></button>
+    <!-- chests moved to Графика (Рассылки → Сундуки) on 2026-12-17: the tab is hidden, its code stays for reading old data -->
+    <div class="tab-menu" hidden>
+      <button type="button" id="tabCampaigns" aria-current="false" aria-haspopup="true">Кампании <span aria-hidden="true">▾</span></button>
       <div class="tab-drop"><div role="menu">
         <button type="button" role="menuitem" id="menuCampaigns">Кампании</button>
         <button type="button" role="menuitem" id="menuTplText">Шаблоны текста</button>
         <button type="button" role="menuitem" id="menuTplBonus">Шаблоны бонусов</button>
       </div></div>
     </div>
-    <button type="button" id="tabLinks">Ссылки</button>
+    <button type="button" id="tabLinks" aria-current="true">Ссылки</button>
     <button type="button" id="tabAnalytics">Аналитика</button>
     <button type="button" id="tabProjects">Проекты</button>
     <button type="button" id="tabSegments">Сегменты</button>

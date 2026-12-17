@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {
-  countryCounts, serviceAllowed, grafikaLinkOf, COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
+  chestVersions, chestOpens, countryCounts, serviceAllowed, grafikaLinkOf, COUNTRY_COLUMN, projectCountryPairs, encodeDataset, describeColumns, matchRows, phoneCountry, buildBases, smsParts, verifyVivaSignature, laterStatus,
   fetchAllVisits, validateLink, allVisitCounts, LANG_DEFAULTS, languageCopy, pickVersion, themeOf, validateTemplate, drawPrize, validateCampaign, validateProject, buildUrl, aggregateVisits, fetchVisits, bonusSlug, usedSlugs, upsertShortUrl, visitCount,
 } = require('./lib');
 const { openDraws } = require('./draws');
@@ -311,6 +311,40 @@ async function saveCampaign(slug, body) {
   return [200, campaign];
 }
 
+// A chest campaign from Графика: a landing per project with its language versions, short links in Shlink.
+// Everything is validated before the first write, so a bad request changes nothing. Versions this campaign made
+// before and no longer sends (a project or language removed) are switched off, not deleted: links already went out.
+async function saveChestCampaign(slug, body) {
+  const { versions, errors } = chestVersions(slug, body);
+  if (errors.length) return [422, { errors }];
+  const grafikaId = String(body.grafikaId).slice(0, 40);
+  const mine = (c) => c.grafikaId === grafikaId;
+  const missing = [...new Set(versions.map((v) => v.body.project))].filter((p) => !projects[p]);
+  if (missing.length) return [422, { errors: [`Проектов нет в сервисе ссылок: ${missing.join(', ')}`] }];
+  const taken = new Set([...Object.values(campaigns).filter((c) => !mine(c)).flatMap(usedSlugs), ...Object.keys(links)]);
+  for (const v of versions) {
+    const { campaign, errors: own } = validateCampaign(v.body, v.slug, projects);
+    errors.push(...own);
+    const clash = usedSlugs(campaign).filter((s) => taken.has(s));
+    if (clash.length) errors.push(`Адреса уже заняты в сервисе ссылок: ${clash.join(', ')}`);
+  }
+  if (errors.length) return [422, { errors: [...new Set(errors)] }];
+  for (const v of versions) {
+    const [status, out] = await saveCampaign(v.slug, v.body);
+    if (status !== 200) return [status, out];
+  }
+  const keep = new Set(versions.map((v) => v.slug));
+  for (const c of Object.values(campaigns)) if (mine(c) && !keep.has(c.slug)) c.active = false;
+  persist();
+  const leads = versions.filter((v) => v.slug === v.body.group).map((v) => campaigns[v.slug]);
+  return [200, {
+    landings: leads.map((c) => ({
+      project: c.project, slug: c.slug, shortUrl: linkOf(c), title: c.title,
+      bonuses: c.bonuses.map((b) => ({ code: b.code, target: b.target, shortUrl: b.shortUrl || '' })),
+    })),
+  }];
+}
+
 // Bitly-style address for a link saved without one: 6 chars of a-z0-9 (~2 billion), free in our lists.
 // shortcut: a deleted link stays in Shlink and is not checked here; a clash is ~1 in 2 billion per deleted link
 function randomLinkSlug() {
@@ -465,7 +499,8 @@ async function saveProject(id, body) {
 // All visits come in one call; an old Shlink without visitedUrl is read per address, 8 at a time.
 async function analytics(body, period) {
   const isCampaigns = body.kind === 'campaigns';
-  const pool = isCampaigns ? campaigns : links;
+  // landings of Графика chests are counted like plain links: visits of their address
+  const pool = isCampaigns ? campaigns : { ...campaigns, ...links };
   const slugs = [...new Set(Array.isArray(body.slugs) ? body.slugs : [])].filter((s) => typeof s === 'string' && pool[s]);
   if (!slugs.length) return [422, { errors: [`Нет ${isCampaigns ? 'кампаний' : 'ссылок'} для отчёта: выберите их или проекты`] }];
   if (slugs.length > 1000) return [422, { errors: ['Не больше 1000 адресов в одном отчёте'] }];
@@ -535,15 +570,25 @@ const server = http.createServer(async (req, res) => {
       const linked = campaigns[m[1]];
       if (!linked || !linked.active) return send(res, 404, { error: 'not found' });
       const c = pickVersion(linked, versionsOf(linked), req.headers['accept-language'], new URL(req.url, 'http://x').searchParams.get('lang'));
-      const { shortUrl, project, utmSource, utmMedium, utmCampaign, ...rest } = c;
+      const { shortUrl, project, utmSource, utmMedium, utmCampaign, grafikaId, ...rest } = c;
       const live = new Set(versionsOf(linked).filter((v) => v.active).map((v) => v.lang || 'ru'));
       return send(res, 200, {
         ...rest,
         ...themeOf(c, projects[project]),
         langs: Object.keys(LANG_DEFAULTS).filter((l) => live.has(l)), // for the language switch on the page
         // the bonus click goes through Shlink so it is counted; direct URL only when Shlink is off
-        bonuses: c.bonuses.map(({ url: u, target: t, shortUrl: s, ...b }) => ({ ...b, go: s || t || u })),
+        bonuses: c.bonuses.map(({ url: u, target: t, shortUrl: s, utmContent, ...b }) => ({ ...b, go: s || t || u })),
       });
+    }
+
+    // "Claim bonus" pressed: marks the draw of this recipient (the landing sends it as a beacon before leaving)
+    m = pathname.match(/^\/api\/public\/([a-z0-9-]+)\/claim$/);
+    if (m && req.method === 'POST') {
+      const c = campaigns[m[1]];
+      const who = c && recipientOf(req);
+      if (who) draws.claim(`${groupOf(c)}:${who}`);
+      res.writeHead(204, { 'Cache-Control': 'no-store' });
+      return res.end();
     }
 
     // The chest is drawn here, not in the browser, and the prize is kept for the recipient:
@@ -552,15 +597,11 @@ const server = http.createServer(async (req, res) => {
     if (m && req.method === 'POST') {
       const c = campaigns[m[1]];
       if (!c || !c.active) return send(res, 404, { error: 'not found' });
-      const r = new URL(req.url, 'http://x').searchParams.get('r');
-      let who = r && /^[\w.-]{1,128}$/.test(r) ? `r:${r}` : null;
+      let who = recipientOf(req);
       if (!who) {
-        let id = (req.headers.cookie || '').match(/(?:^|;\s*)lb=([\w-]{36})/)?.[1];
-        if (!id) {
-          id = crypto.randomUUID();
-          const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-          res.setHeader('Set-Cookie', `lb=${id}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${secure}`);
-        }
+        const id = crypto.randomUUID();
+        const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+        res.setHeader('Set-Cookie', `lb=${id}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${secure}`);
         who = `c:${id}`;
       }
       // keyed by the campaign, not its language version: switching the language must not re-roll the prize
@@ -836,8 +877,30 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (pathname.startsWith('/api/chest-campaigns/')) {
+      if (!authed(req)) return unauthorized(res);
+      m = pathname.match(/^\/api\/chest-campaigns\/([a-z0-9-]+)$/);
+      if (m && req.method === 'PUT') {
+        const [status, body] = await saveChestCampaign(m[1], await readJson(req));
+        return send(res, status, body);
+      }
+      m = pathname.match(/^\/api\/chest-campaigns\/([a-z0-9-]+)\/opens$/);
+      if (m && req.method === 'GET') {
+        // lead versions of this chest campaign: their group is "<slug>-<project>"
+        const leads = Object.values(campaigns).filter((c) => c.grafikaId && c.slug === groupOf(c) && c.slug === `${m[1]}-${c.project}`);
+        const { days, since } = statsPeriod(req);
+        const groups = Object.fromEntries(leads.map((c) => [c.slug, c]));
+        return send(res, 200, { ...chestOpens(draws.stats(Object.keys(groups), since.toISOString()), groups, days), from: since.toISOString() });
+      }
+    }
+
     if (pathname.startsWith('/api/campaigns')) {
       if (!authed(req)) return unauthorized(res);
+      // campaigns made in Графика change only there: the admin would be overwritten by the next save
+      const own = pathname.match(/^\/api\/campaigns\/([^/]+)/);
+      if (own && req.method !== 'GET' && campaigns[decodeURIComponent(own[1])]?.grafikaId) {
+        return send(res, 409, { errors: ['Кампания сделана в Графике: меняйте её там'] });
+      }
       if (pathname === '/api/campaigns' && req.method === 'GET') {
         const counts = visitCounts();
         return send(res, 200, Object.values(campaigns).map((c) => withStats(c, counts)));
@@ -876,6 +939,14 @@ const server = http.createServer(async (req, res) => {
     send(res, e.status || 500, { errors: [e.status ? e.message : 'Внутренняя ошибка'] });
   }
 });
+
+// The mailing's r parameter when present, otherwise the landing cookie; null — neither (a first visit)
+function recipientOf(req) {
+  const r = new URL(req.url, 'http://x').searchParams.get('r');
+  if (r && /^[\w.-]{1,128}$/.test(r)) return `r:${r}`;
+  const id = (req.headers.cookie || '').match(/(?:^|;\s*)lb=([\w-]{36})/)?.[1];
+  return id ? `c:${id}` : null;
+}
 
 function unauthorized(res) {
   res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="admin", charset="UTF-8"' });
