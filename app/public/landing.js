@@ -240,8 +240,9 @@ function renderStart(c) {
     }
     store.set(KEY, c.bonuses[index].code);
     btn.setAttribute('aria-label', t('opening'));
-    await openSequence({ chest, art, closed, opened }, c, index);
-    renderResult(c, index, true);
+    const scene = await openSequence({ chest, art, closed, opened }, c, index);
+    if (scene) await revealPrize(c, index, scene);
+    else renderResult(c, index, true);
   });
 }
 
@@ -301,37 +302,110 @@ function openSheet(c, opener) {
   close.focus({ preventScroll: true });
 }
 
-// Reel filler: prizes drawn with their weights; the cards right beside the winner are other prizes, so the stop
-// reads as "just missed the neighbour". The winner's slot is fixed before the spin starts.
+// ---- gold sparkle: a pixel-art burst in the pixelfx manner (color + additive light, 4x4 Bayer dithered fade,
+// a palette ramp instead of gradients, seeded, ends empty). Small pixels (2-3 css px) so it reads as engraved metal dust.
+const RAMP = [[110, 77, 20], [167, 124, 44], [212, 166, 74], [236, 212, 156], [255, 246, 220]];
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+const outQuart = (u) => 1 - (1 - u) ** 4;
+const outExpo = (u) => (u >= 1 ? 1 : 1 - 2 ** (-10 * u));
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+}
+function burst(x, y, { count = 18, reach = 26, px = 3, life = 0.8, ring = true, hero = true, seed = 7 } = {}) {
+  if (reducedMotion) return Promise.resolve();
+  const N = 72; // logical pixels; css size N * px
+  const cv = el('canvas', { className: 'burst', width: N, height: N, ariaHidden: 'true' });
+  cv.style.cssText = `width:${N * px}px;height:${N * px}px;left:${x - (N * px) / 2}px;top:${y - (N * px) / 2}px`;
+  document.body.append(cv);
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(N, N);
+  const rnd = seeded(seed);
+  const parts = Array.from({ length: count }, (_, i) => ({
+    a: (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.5,
+    d: reach * (0.55 + rnd() * 0.45),
+    life: life * (0.55 + rnd() * 0.45),
+    star: rnd() < 0.35, // a few four-point glints, the rest single grains
+    delay: rnd() * 0.06,
+  }));
+  const c0 = N / 2;
+  const put = (px_, py_, col, alpha, light = false) => {
+    const ix = Math.round(px_); const iy = Math.round(py_);
+    if (ix < 0 || iy < 0 || ix >= N || iy >= N) return;
+    if (!light && alpha < BAYER[(iy & 3) * 4 + (ix & 3)]) return; // dithered fade: whole pixels, no smear
+    const o = (iy * N + ix) * 4; const d = img.data;
+    if (light) { // additive light, kept faint (k ~ .25)
+      d[o] = Math.min(255, d[o] + col[0] * alpha); d[o + 1] = Math.min(255, d[o + 1] + col[1] * alpha); d[o + 2] = Math.min(255, d[o + 2] + col[2] * alpha);
+      d[o + 3] = Math.min(255, d[o + 3] + 255 * alpha);
+    } else { d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255; }
+  };
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    const frame = (now) => {
+      const t = (now - t0) / 1000;
+      img.data.fill(0);
+      // hero frame: a short white cross at the centre (two frames)
+      if (hero && t < 0.05) for (let k = -4; k <= 4; k++) { put(c0 + k, c0, RAMP[4], 1); put(c0, c0 + k, RAMP[4], 1); }
+      // a thin gold ring that opens fast and dithers away
+      if (ring && t < 0.4) {
+        const u = t / 0.4; const r = 3 + (reach * 0.7) * outExpo(u);
+        const n = Math.ceil(Math.PI * 2 * r); // one point per pixel of circumference: a closed hairline, not beads
+        for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; put(c0 + Math.cos(a) * r, c0 + Math.sin(a) * r, RAMP[3], (1 - u) * 0.85); }
+      }
+      let alive = false;
+      for (const p of parts) {
+        const u = (t - p.delay) / p.life;
+        if (u < 0 || u >= 1) { if (u < 0) alive = true; continue; }
+        alive = true;
+        const r = p.d * outQuart(u);
+        const x_ = c0 + Math.cos(p.a) * r; const y_ = c0 + Math.sin(p.a) * r + 6 * u * u; // a touch of gravity
+        const col = RAMP[Math.max(0, Math.min(4, Math.round(4 - u * 3.2)))]; // white-gold early, darker gold late
+        const alpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
+        put(x_ + 1, y_, col, alpha * 0.18, true); put(x_ - 1, y_, col, alpha * 0.18, true); put(x_, y_ + 1, col, alpha * 0.18, true); put(x_, y_ - 1, col, alpha * 0.18, true);
+        put(x_, y_, col, alpha);
+        if (p.star && u < 0.55) { put(x_ + 1, y_, col, alpha); put(x_ - 1, y_, col, alpha); put(x_, y_ + 1, col, alpha); put(x_, y_ - 1, col, alpha); }
+      }
+      ctx.putImageData(img, 0, 0);
+      if (alive || t < 0.4) requestAnimationFrame(frame); else { cv.remove(); resolve(); }
+    };
+    requestAnimationFrame(frame);
+  });
+}
+const centerOf = (node) => { const r = node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+
+// Reel filler: prizes drawn with their weights; the winner's slot is fixed before the spin starts.
 const REEL_LEN = 56;
 const WIN_AT = 46;
 function reelItems(bonuses, win) {
   const total = bonuses.reduce((s, b) => s + (b.weight || 1), 0);
   const draw = () => { let r = Math.random() * total; const i = bonuses.findIndex((b) => (r -= b.weight || 1) < 0); return i < 0 ? bonuses.length - 1 : i; };
   const items = Array.from({ length: REEL_LEN }, draw);
-  const others = bonuses.map((_, i) => i).filter((i) => i !== win);
-  const other = () => (others.length ? others[Math.floor(Math.random() * others.length)] : win);
   items[WIN_AT] = win;
-  items[WIN_AT - 1] = other();
-  items[WIN_AT + 1] = other();
   return items;
 }
 
-// Opening in stages: a tremor, the lid, then the reel accelerates and slows for ~4.6 s onto the prize the server
-// already drew (/open), overshooting or falling just short of a neighbour first. Transforms and opacity only.
+// Opening: the chest gathers itself, trembles and springs open with a puff of gold; then the reel speeds up and slows,
+// long and soft, to a dead stop on the prize the server already drew (/open). Returns the scene for revealPrize.
 async function openSequence({ chest, art, closed, opened }, c, win) {
   const out = 'cubic-bezier(.23, 1, .32, 1)';
   chest.style.animation = 'none';
   if (!reducedMotion) {
     await art.animate([
-      { transform: 'rotate(0)' }, { transform: 'rotate(-2.5deg)' }, { transform: 'rotate(3deg)' }, { transform: 'rotate(-3.5deg) translateY(-2px)' },
-      { transform: 'rotate(3deg)' }, { transform: 'rotate(-1.5deg)' }, { transform: 'rotate(0)' },
-    ], { duration: 640, easing: 'ease-in-out' }).finished;
+      { transform: 'none' },
+      { transform: 'translateY(3px) scale(1.02, .96)', offset: 0.14 }, // anticipation: it gathers itself
+      { transform: 'rotate(-2.5deg)', offset: 0.28 }, { transform: 'rotate(3deg)', offset: 0.4 },
+      { transform: 'rotate(-3.5deg) translateY(-2px)', offset: 0.52 }, { transform: 'rotate(3deg)', offset: 0.64 },
+      { transform: 'rotate(-1.5deg)', offset: 0.76 },
+      { transform: 'translateY(-7px) scale(.98, 1.04)', offset: 0.9 }, // release: up and open
+      { transform: 'none' },
+    ], { duration: 860, easing: 'ease-in-out' }).finished;
     navigator.vibrate?.(18);
   }
-  closed.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reducedMotion ? 120 : 220, fill: 'forwards' });
-  await opened.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'scale(1)' }],
-    { duration: reducedMotion ? 120 : 420, easing: out, fill: 'forwards' }).finished;
+  closed.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reducedMotion ? 120 : 180, fill: 'forwards' });
+  if (!reducedMotion) { const [x, y] = centerOf(art); burst(x, y - art.offsetHeight * 0.1, { count: 14, reach: 24, px: 2, ring: false, hero: false, seed: 3, life: 0.7 }); }
+  await opened.animate(reducedMotion ? [{ opacity: 0 }, { opacity: 1 }]
+    : [{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'scale(1.035)', offset: 0.55 }, { opacity: 1, transform: 'scale(1)' }],
+  { duration: reducedMotion ? 120 : 520, easing: out, fill: 'forwards' }).finished;
 
   const items = reelItems(c.bonuses, win);
   const cards = items.map((i, n) => el('div', { className: n === WIN_AT ? 'card win' : 'card' }, icon(c.bonuses[i]), el('span', { textContent: c.bonuses[i].label })));
@@ -353,38 +427,75 @@ async function openSequence({ chest, art, closed, opened }, c, win) {
     spin.classList.add('landed');
     await spin.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 }).finished;
     await wait(700);
-  } else {
-    strip.style.transform = at(2);
-    await spin.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: out }).finished;
-    // near miss: either past the winner into the next card and back, or nearly stopping on the one before it
-    const past = Math.random() < 0.5;
-    const miss = past ? WIN_AT + 0.36 : WIN_AT - 0.42;
-    const run = strip.animate([
-      { transform: at(2), easing: 'cubic-bezier(.3, 0, .12, 1)' },
-      { transform: at(miss), offset: 0.86, easing: past ? 'cubic-bezier(.45, 0, .2, 1)' : 'cubic-bezier(.55, 0, .45, 1)' },
-      { transform: at(WIN_AT) },
-    ], { duration: 4600, fill: 'forwards' });
-    // ticks: the marker nods each time a card edge passes it (visual only)
-    let last = -1;
-    const tick = () => {
-      if (run.playState !== 'running') return;
-      const x = new DOMMatrixReadOnly(getComputedStyle(strip).transform).m41;
-      const passed = Math.floor((-x - card / 2 + pitch / 2) / pitch);
-      if (passed !== last) { last = passed; marker.animate([{ transform: 'translateX(-50%) scaleY(.82)' }, { transform: 'translateX(-50%)' }], { duration: 140, easing: 'ease-out' }); }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    await run.finished;
-    strip.style.transform = at(WIN_AT);
-    run.cancel();
-    spin.classList.add('landed');
-    navigator.vibrate?.(35);
-    await wait(1300);
+    await spin.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }).finished;
+    spin.remove();
+    document.body.classList.remove('spinning');
+    document.body.style.overflow = '';
+    return null;
   }
-  await spin.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reducedMotion ? 120 : 260, fill: 'forwards' }).finished;
+  strip.style.transform = at(2);
+  await spin.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: out }).finished;
+  // one curve: zero speed at the start, a smooth run-up, a long soft tail that ends at zero speed on the winner
+  const run = strip.animate([{ transform: at(2) }, { transform: at(WIN_AT) }], { duration: 5200, easing: 'cubic-bezier(.3, 0, .08, 1)', fill: 'forwards' });
+  // ticks: the marker nods each time a card passes it (visual only)
+  let last = -1;
+  const tick = () => {
+    if (run.playState !== 'running') return;
+    const x = new DOMMatrixReadOnly(getComputedStyle(strip).transform).m41;
+    const passed = Math.floor((-x - card / 2 + pitch / 2) / pitch);
+    if (passed !== last) { last = passed; marker.animate([{ transform: 'translateX(-50%) scaleY(.82)' }, { transform: 'translateX(-50%)' }], { duration: 140, easing: 'ease-out' }); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  await run.finished;
+  strip.style.transform = at(WIN_AT);
+  run.cancel();
+  spin.classList.add('landed');
+  navigator.vibrate?.(35);
+  await wait(650);
+  return { spin, winCard: cards[WIN_AT] };
+}
+
+// The prize leaves the reel: its coin lifts out of the card, turns once in flight and lands on the certificate,
+// which draws itself around it; a gold burst marks the landing. One scene, no screen swap.
+async function revealPrize(c, index, { spin, winCard }) {
+  const coin = winCard.querySelector('img');
+  const from = coin.getBoundingClientRect();
+  const { cert, medal } = renderResult(c, index, false, true); // the certificate is laid out behind the reel, still invisible
+  const to = medal.getBoundingClientRect();
+  const fly = el('img', { className: 'fly', src: coin.src, alt: '', width: 128, height: 128 });
+  fly.style.cssText = `left:${from.left}px;top:${from.top}px;width:${from.width}px;height:${from.height}px`;
+  document.body.append(fly);
+  coin.style.opacity = '0';
+  const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+  const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+  const k = to.width / from.width;
+  const flight = fly.animate([
+    { transform: 'translate(0, 0) scale(1) perspective(600px) rotateY(0)' },
+    { transform: `translate(${dx * 0.35}px, ${dy * 0.35 - 70}px) scale(${1 + (k - 1) * 0.7}) perspective(600px) rotateY(200deg)`, offset: 0.45 },
+    { transform: `translate(${dx}px, ${dy}px) scale(${k}) perspective(600px) rotateY(360deg)` },
+  ], { duration: 900, easing: 'cubic-bezier(.65, 0, .35, 1)', fill: 'forwards' });
+  spin.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 340, easing: 'ease-out', fill: 'forwards' });
+  // the frame draws itself while the coin is in the air
+  cert.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: 380, easing: 'cubic-bezier(.23, 1, .32, 1)', fill: 'backwards' });
+  cert.classList.remove('waiting');
+  await flight.finished;
+  medal.style.opacity = '1';
+  cert.classList.remove('staged');
+  fly.remove();
   spin.remove();
   document.body.classList.remove('spinning');
   document.body.style.overflow = '';
+  navigator.vibrate?.(25);
+  const [x, y] = centerOf(medal);
+  burst(x, y, { count: 22, reach: 28, px: 2, seed: index + 11 });
+  medal.animate([{ transform: 'scale(1.14)' }, { transform: 'scale(.98)', offset: 0.6 }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+  // the rest of the certificate rises in order; the promo code resolves sign by sign
+  [...cert.children].filter((n) => n !== medal && !n.classList.contains('band')).forEach((n, i) => n.animate(
+    [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 60 + i * 70, easing: 'cubic-bezier(.23, 1, .32, 1)', fill: 'backwards' }));
+  cert.querySelectorAll('.serial dd span').forEach((n, i) => n.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 320, delay: 360 + i * 45, easing: 'cubic-bezier(.23, 1, .32, 1)', fill: 'backwards' }));
+  cert.querySelector('.cta').focus({ preventScroll: true });
 }
 
 // the serial number resolves sign by sign, like a counter settling
@@ -399,13 +510,17 @@ function serialDigits(code, animate) {
   return dd;
 }
 
-function renderResult(c, index, animate) {
+// animate: the plain entrance (reduced motion); staged: revealPrize plays the entrance itself
+function renderResult(c, index, animate, staged = false) {
   const b = c.bonuses[index];
   const copy = el('button', { className: 'copy', type: 'button', ariaLabel: t('copy'), title: t('copy') }, svg(COPY));
   copy.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(b.code);
       copy.replaceChildren(svg(CHECK));
+      copy.animate([{ transform: 'scale(.9)' }, { transform: 'scale(1.06)', offset: 0.55 }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+      const [x, y] = centerOf(copy);
+      burst(x, y, { count: 8, reach: 12, px: 2, ring: false, seed: 5, life: 0.55 });
       copy.ariaLabel = t('copied');
       copy.title = t('copied');
     } catch { /* clipboard blocked */ }
@@ -413,9 +528,11 @@ function renderResult(c, index, animate) {
   const cta = el('a', { className: 'cta', href: goUrl(b), textContent: c.buttonText || t('claim') });
   // counted as "claimed"; a beacon survives the page leaving for the project site
   cta.addEventListener('click', () => navigator.sendBeacon?.(`/api/public/${encodeURIComponent(c.slug)}/claim${rq()}`));
-  const cert = el('section', { className: 'cert' },
+  const medal = icon(b, 'medal-sm');
+  if (staged) medal.style.opacity = '0'; // the flying coin lands here
+  const cert = el('section', { className: staged ? 'cert waiting staged' : 'cert' },
     svg(BAND, 'band'),
-    icon(b, 'medal-sm'),
+    medal,
     el('h1', { textContent: b.label }),
     b.note ? el('p', { className: 'note', textContent: b.note }) : null,
     el('dl', { className: 'serial' }, el('dt', { textContent: t('code') }), serialDigits(b.code, animate), copy),
@@ -427,6 +544,7 @@ function renderResult(c, index, animate) {
   const view = el('div', { className: `result${animate ? ' enter' : ''}` }, side, cert, termsBlock(c));
   app.replaceChildren(bar(c), view, foot());
   if (animate) cta.focus({ preventScroll: true });
+  return { cert, medal };
 }
 
 function notice(title, text, action) {
