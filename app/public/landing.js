@@ -101,6 +101,38 @@ const BAND = (() => {
   return `viewBox="0 0 520 22" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width=".7"><path d="${a}"/><path d="${b}"/>`;
 })();
 
+// ---- fir bough framing the issuer: dark needles drawn as strokes along a curved stem (lit side lighter),
+// two berries and a small gold bauble like the sprigs on our chest; pointing outward-left (mirrored on the right)
+const BOUGH = (() => {
+  const quad = (x0, y0, cx, cy, x1, y1) => (u) => [(1 - u) ** 2 * x0 + 2 * (1 - u) * u * cx + u * u * x1, (1 - u) ** 2 * y0 + 2 * (1 - u) * u * cy + u * u * y1];
+  // needles lean towards the tip, both sides; the upper side catches the light
+  const twig = (P, n, len0, len1) => {
+    let out = '';
+    for (let i = 1; i <= n; i++) {
+      const u = i / n;
+      const [x, y] = P(u); const [x2, y2] = P(Math.min(1, u + 0.02));
+      const ang = Math.atan2(y2 - y, x2 - x);
+      const len = len0 + (len1 - len0) * u;
+      for (const [side, col] of [[-1, '#356349'], [1, '#1d3d2d']]) {
+        const a2 = ang + side * 0.78;
+        out += `<path d="M${x.toFixed(1)} ${y.toFixed(1)}l${(Math.cos(a2) * len).toFixed(1)} ${(Math.sin(a2) * len).toFixed(1)}" stroke="${col}"/>`;
+      }
+    }
+    return out;
+  };
+  const main = quad(96, 30, 58, 14, 6, 20);
+  const side = quad(...main(0.42), 40, 4, 22, 2); // a second sprig off the main stem
+  const [bx, by] = main(0.2);
+  const body = `<path d="M96 30Q58 14 6 20" stroke="#4a3520" stroke-width="1.8"/>
+    <g stroke-width="2.1">${twig(main, 22, 13, 7)}${twig(side, 9, 10, 6)}</g>
+    <path d="M${bx.toFixed(1)} ${(by + 3).toFixed(1)}v8" stroke="#c9a35b" stroke-width=".8"/>
+    <circle cx="${bx.toFixed(1)}" cy="${(by + 15.5).toFixed(1)}" r="5.2" fill="#c9a35b"/>
+    <path d="M${(bx - 3.2).toFixed(1)} ${(by + 14).toFixed(1)}a3.4 3.4 0 0 1 3.2-2.6" stroke="#f6e6b8" stroke-width="1.1"/>
+    <circle cx="68" cy="31" r="2.8" fill="#a3152f"/><circle cx="73.5" cy="33.6" r="2.6" fill="#c11f3c"/><circle cx="67.2" cy="30.1" r=".8" fill="#f2c6c6"/>`;
+  // the right bough is the same sprig mirrored inside its own box, so it stays on its side of the name
+  return (side) => `viewBox="0 0 100 50" fill="none" stroke-linecap="round">${side === 'right' ? `<g transform="translate(100 0) scale(-1 1)">${body}</g>` : body}`;
+})();
+
 // ---- bonus medals: our FS coin; percent and money engraved in the same gold ----
 const GOLD = "<radialGradient id='g' cx='.38' cy='.32' r='.8'><stop offset='0' stop-color='#fbe7ad'/><stop offset='.55' stop-color='#d4a64a'/><stop offset='1' stop-color='#7e5a1e'/></radialGradient>";
 const medal = (glyph) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='${SVG}' viewBox='0 0 64 64' width='128' height='128'><defs>${GOLD}</defs>
@@ -164,11 +196,24 @@ function theme(c) {
 }
 
 // header: the issuer and the language switch; switching keeps the prize (the server keys it by campaign group)
+// a long project name (FLAGMAN) shrinks to fit rather than being cut
+function fitName(node) {
+  requestAnimationFrame(() => {
+    let size = parseFloat(getComputedStyle(node).fontSize);
+    while (node.scrollWidth > node.clientWidth && size > 18) node.style.fontSize = `${(size -= 1)}px`;
+  });
+}
+
 function bar(c) {
   if (!c) return null; // nothing loaded: no issuer to name
   const issuer = el('div', { className: 'issuer' },
-    c?.logo ? el('img', { src: c.logo, alt: '', height: 30 }) : null,
-    c?.projectName ? el('span', { className: 'issuer-name', textContent: c.projectName }) : null);
+    svg(BOUGH('left'), 'bough left'),
+    el('div', { className: 'mark' },
+      c?.logo ? el('img', { src: c.logo, alt: '', height: 34 }) : null,
+      c?.projectName ? el('span', { className: 'issuer-name', textContent: c.projectName }) : null),
+    svg(BOUGH('right'), 'bough right'));
+  const nameNode = issuer.querySelector('.issuer-name');
+  if (nameNode) { fitName(nameNode); document.fonts?.ready.then(() => { nameNode.style.fontSize = ''; fitName(nameNode); }); }
   const langs = (c?.langs || []).length > 1
     ? el('nav', { className: 'langs', ariaLabel: t('language') }, ...c.langs.map((l) => {
       const b = el('button', { type: 'button', textContent: l.toUpperCase(), lang: l });
@@ -302,73 +347,41 @@ function openSheet(c, opener) {
   close.focus({ preventScroll: true });
 }
 
-// ---- gold sparkle: a pixel-art burst in the pixelfx manner (color + additive light, 4x4 Bayer dithered fade,
-// a palette ramp instead of gradients, seeded, ends empty). Small pixels (2-3 css px) so it reads as engraved metal dust.
-const RAMP = [[110, 77, 20], [167, 124, 44], [212, 166, 74], [236, 212, 156], [255, 246, 220]];
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-const outQuart = (u) => 1 - (1 - u) ** 4;
-const outExpo = (u) => (u >= 1 ? 1 : 1 - 2 ** (-10 * u));
-function seeded(seed) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
-}
-function burst(x, y, { count = 18, reach = 26, px = 3, life = 0.8, ring = true, hero = true, seed = 7 } = {}) {
-  if (reducedMotion) return Promise.resolve();
-  const N = 72; // logical pixels; css size N * px
-  const cv = el('canvas', { className: 'burst', width: N, height: N, ariaHidden: 'true' });
-  cv.style.cssText = `width:${N * px}px;height:${N * px}px;left:${x - (N * px) / 2}px;top:${y - (N * px) / 2}px`;
+// ---- pixelfx effects (MIT, public/vendor/pixelfx), recoloured to old gold and white. Each plays on its own small
+// canvas: the effect's pixels at 1-2 css px read as gold dust. createFx/composite are the library's own API.
+const OLD_GOLD = ['#1a1208', '#3b2a12', '#6e4d14', '#a77c2c', '#d4a64a', '#ecd49c', '#fff6dc', '#ffffff'];
+const FX = reducedMotion ? null : Promise.all([
+  import('/static/vendor/pixelfx/core/index.js'),
+  import('/static/vendor/pixelfx/fx/pickups/collect-burst.js'),
+  import('/static/vendor/pixelfx/fx/ice/snowflake-burst.js'),
+]).then(([core, collectBurst, snowflakeBurst]) => ({ core, collectBurst, snowflakeBurst })).catch(() => null);
+
+// play one effect with its origin at screen point (x, y); px css pixels per effect pixel
+async function playFx(name, x, y, { px = 2, light = 0.7, ...opts } = {}) {
+  const lib = await FX;
+  if (!lib) return; // reduced motion, or the modules failed to load: the scene works without effects
+  const mod = lib[name];
+  const { createFrame, clearFrame, createFx, composite } = lib.core;
+  const [w, h] = mod.meta.size; const [ox, oy] = mod.meta.origin;
+  const frame = createFrame(w, h, -ox, -oy); // world (0, 0) is the effect's origin
+  const fx = createFx(mod, { palette: OLD_GOLD, light, ...opts });
+  const cv = el('canvas', { className: 'burst', width: w, height: h, ariaHidden: 'true' });
+  cv.style.cssText = `width:${w * px}px;height:${h * px}px;left:${x - ox * px}px;top:${y - oy * px}px`;
   document.body.append(cv);
   const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(N, N);
-  const rnd = seeded(seed);
-  const parts = Array.from({ length: count }, (_, i) => ({
-    a: (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.5,
-    d: reach * (0.55 + rnd() * 0.45),
-    life: life * (0.55 + rnd() * 0.45),
-    star: rnd() < 0.35, // a few four-point glints, the rest single grains
-    delay: rnd() * 0.06,
-  }));
-  const c0 = N / 2;
-  const put = (px_, py_, col, alpha, light = false) => {
-    const ix = Math.round(px_); const iy = Math.round(py_);
-    if (ix < 0 || iy < 0 || ix >= N || iy >= N) return;
-    if (!light && alpha < BAYER[(iy & 3) * 4 + (ix & 3)]) return; // dithered fade: whole pixels, no smear
-    const o = (iy * N + ix) * 4; const d = img.data;
-    if (light) { // additive light, kept faint (k ~ .25)
-      d[o] = Math.min(255, d[o] + col[0] * alpha); d[o + 1] = Math.min(255, d[o + 1] + col[1] * alpha); d[o + 2] = Math.min(255, d[o + 2] + col[2] * alpha);
-      d[o + 3] = Math.min(255, d[o + 3] + 255 * alpha);
-    } else { d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255; }
-  };
-  return new Promise((resolve) => {
-    const t0 = performance.now();
-    const frame = (now) => {
-      const t = (now - t0) / 1000;
-      img.data.fill(0);
-      // hero frame: a short white cross at the centre (two frames)
-      if (hero && t < 0.05) for (let k = -4; k <= 4; k++) { put(c0 + k, c0, RAMP[4], 1); put(c0, c0 + k, RAMP[4], 1); }
-      // a thin gold ring that opens fast and dithers away
-      if (ring && t < 0.4) {
-        const u = t / 0.4; const r = 3 + (reach * 0.7) * outExpo(u);
-        const n = Math.ceil(Math.PI * 2 * r); // one point per pixel of circumference: a closed hairline, not beads
-        for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; put(c0 + Math.cos(a) * r, c0 + Math.sin(a) * r, RAMP[3], (1 - u) * 0.85); }
-      }
-      let alive = false;
-      for (const p of parts) {
-        const u = (t - p.delay) / p.life;
-        if (u < 0 || u >= 1) { if (u < 0) alive = true; continue; }
-        alive = true;
-        const r = p.d * outQuart(u);
-        const x_ = c0 + Math.cos(p.a) * r; const y_ = c0 + Math.sin(p.a) * r + 6 * u * u; // a touch of gravity
-        const col = RAMP[Math.max(0, Math.min(4, Math.round(4 - u * 3.2)))]; // white-gold early, darker gold late
-        const alpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
-        put(x_ + 1, y_, col, alpha * 0.18, true); put(x_ - 1, y_, col, alpha * 0.18, true); put(x_, y_ + 1, col, alpha * 0.18, true); put(x_, y_ - 1, col, alpha * 0.18, true);
-        put(x_, y_, col, alpha);
-        if (p.star && u < 0.55) { put(x_ + 1, y_, col, alpha); put(x_ - 1, y_, col, alpha); put(x_, y_ + 1, col, alpha); put(x_, y_ - 1, col, alpha); }
-      }
+  const img = ctx.createImageData(w, h);
+  await new Promise((resolve) => {
+    let last = performance.now();
+    const step = (now) => {
+      fx.update(Math.min(0.05, (now - last) / 1000)); // a dropped frame never jumps the simulation far
+      last = now;
+      clearFrame(frame);
+      fx.draw(frame);
+      composite(frame, img.data, null);
       ctx.putImageData(img, 0, 0);
-      if (alive || t < 0.4) requestAnimationFrame(frame); else { cv.remove(); resolve(); }
+      if (fx.done()) { cv.remove(); resolve(); } else requestAnimationFrame(step);
     };
-    requestAnimationFrame(frame);
+    requestAnimationFrame(step);
   });
 }
 const centerOf = (node) => { const r = node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
@@ -402,7 +415,7 @@ async function openSequence({ chest, art, closed, opened }, c, win) {
     navigator.vibrate?.(18);
   }
   closed.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reducedMotion ? 120 : 180, fill: 'forwards' });
-  if (!reducedMotion) { const [x, y] = centerOf(art); burst(x, y - art.offsetHeight * 0.1, { count: 14, reach: 24, px: 2, ring: false, hero: false, seed: 3, life: 0.7 }); }
+  if (!reducedMotion) { const r = art.getBoundingClientRect(); playFx('snowflakeBurst', r.left + r.width / 2, r.top + r.height * 0.78, { px: 2, count: 7, seed: 8, light: 0.5 }); }
   await opened.animate(reducedMotion ? [{ opacity: 0 }, { opacity: 1 }]
     : [{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'scale(1.035)', offset: 0.55 }, { opacity: 1, transform: 'scale(1)' }],
   { duration: reducedMotion ? 120 : 520, easing: out, fill: 'forwards' }).finished;
@@ -488,7 +501,7 @@ async function revealPrize(c, index, { spin, winCard }) {
   document.body.style.overflow = '';
   navigator.vibrate?.(25);
   const [x, y] = centerOf(medal);
-  burst(x, y, { count: 22, reach: 28, px: 2, seed: index + 11 });
+  playFx('collectBurst', x, y + 30 * 2, { px: 2, seed: index + 3 });
   medal.animate([{ transform: 'scale(1.14)' }, { transform: 'scale(.98)', offset: 0.6 }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.23, 1, .32, 1)' });
   // the rest of the certificate rises in order; the promo code resolves sign by sign
   [...cert.children].filter((n) => n !== medal && !n.classList.contains('band')).forEach((n, i) => n.animate(
@@ -520,7 +533,7 @@ function renderResult(c, index, animate, staged = false) {
       copy.replaceChildren(svg(CHECK));
       copy.animate([{ transform: 'scale(.9)' }, { transform: 'scale(1.06)', offset: 0.55 }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.23, 1, .32, 1)' });
       const [x, y] = centerOf(copy);
-      burst(x, y, { count: 8, reach: 12, px: 2, ring: false, seed: 5, life: 0.55 });
+      playFx('collectBurst', x, y + 30, { px: 1, seed: 5, light: 0.5 });
       copy.ariaLabel = t('copied');
       copy.title = t('copied');
     } catch { /* clipboard blocked */ }

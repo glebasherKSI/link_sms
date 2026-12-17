@@ -60,13 +60,19 @@
     padding: calc(14px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); }
 
   /* header: the issuer (project) and the language switch */
-  .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px;
-    padding-bottom: 12px; border-bottom: 1px solid var(--rule-soft); }
-  .issuer { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .issuer img { height: 30px; width: auto; max-width: 120px; object-fit: contain; }
-  .issuer-name { font: 400 22px/1 var(--serif); letter-spacing: .14em; text-transform: uppercase; color: var(--gold-hi);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .langs { display: flex; gap: 2px; }
+  /* the issuer is centred on the screen, framed by two fir boughs; the language switch sits apart (top right on
+     phones, a row of its own above the name, so it never pushes the name off centre) */
+  .bar { position: relative; display: grid; justify-items: center; padding: 40px 0 2px; }
+  .issuer { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 100%; }
+  .issuer .mark { display: grid; justify-items: center; gap: 6px; min-width: 0; }
+  .issuer img { height: 34px; width: auto; max-width: 150px; object-fit: contain; }
+  .issuer-name { font: 400 clamp(36px, 11vw, 44px)/1.05 var(--serif); letter-spacing: .14em; margin-right: -.14em; text-transform: uppercase;
+    color: var(--gold-hi); white-space: nowrap; overflow: hidden; max-width: calc(100vw - 2 * 20px - 2 * 74px - 20px); }
+  .bough { flex: none; width: 74px; height: 37px; overflow: visible; transform-origin: 100% 55%; animation: bough 7s ease-in-out infinite alternate; }
+  .bough.right { transform-origin: 0% 55%; animation-name: bough-r; animation-delay: -3.5s; } /* pivots on the name side */
+  @keyframes bough { from { transform: rotate(-2deg); } to { transform: rotate(2.5deg); } }
+  @keyframes bough-r { from { transform: rotate(2deg); } to { transform: rotate(-2.5deg); } }
+  .langs { position: absolute; top: -8px; right: -8px; display: flex; gap: 2px; }
   .langs button { min-width: 44px; height: 44px; padding: 0 8px; border: 0; background: none; cursor: pointer; position: relative;
     font: 600 13px/1 var(--sans); letter-spacing: .1em; color: var(--faint); transition: color .16s ease; }
   .langs button::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 9px; height: 1px; background: var(--gold-hi);
@@ -207,6 +213,13 @@
   .enter > *:nth-child(2) { animation-delay: .06s; } .enter > *:nth-child(3) { animation-delay: .13s; } .enter > *:nth-child(4) { animation-delay: .19s; }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 
+  @media (min-width: 600px) {
+    .bar { padding-top: 6px; }
+    .langs { top: 50%; transform: translateY(-50%); }
+    .bough { width: 120px; height: 60px; }
+    .issuer { gap: 16px; }
+    .issuer-name { font-size: 54px; max-width: 46vw; }
+  }
   @media (min-width: 960px) {
     .page { padding: 28px 40px; }
     .hero .info { display: none; } /* the odds and terms are on the page itself */

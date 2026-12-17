@@ -115,6 +115,11 @@ const STATIC = {
 };
 // landing pictures (chests, prize icons): every .webp in public/img
 for (const f of fs.readdirSync(path.join(PUB, 'img'))) if (/^[\w-]+\.webp$/.test(f)) STATIC[`/static/img/${f}`] = [`img/${f}`, 'image/webp', false];
+// pixelfx effects for the landing (MIT, public/vendor/pixelfx): ES modules, only the copied files
+for (const f of fs.readdirSync(path.join(PUB, 'vendor', 'pixelfx'), { recursive: true })) {
+  const rel = String(f).replace(/\\/g, '/');
+  if (/^[\w/-]+\.js$/.test(rel)) STATIC[`/static/vendor/pixelfx/${rel}`] = [`vendor/pixelfx/${rel}`, 'text/javascript; charset=utf-8', false];
+}
 // landing faces (OFL, self-hosted: the page CSP allows only 'self')
 for (const f of fs.readdirSync(path.join(PUB, 'fonts'))) if (/^[\w-]+\.woff2$/.test(f)) STATIC[`/static/fonts/${f}`] = [`fonts/${f}`, 'font/woff2', false];
 const CSP = "default-src 'self'; img-src 'self' data: https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
